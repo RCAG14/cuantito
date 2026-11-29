@@ -3,10 +3,16 @@
   "use strict";
   const $ = (s) => document.querySelector(s);
   const h = (t, a = {}, ...k) => { const e = document.createElement(t); for (const [n, v] of Object.entries(a)) { if (v == null || v === false) continue; if (n.startsWith("on")) e.addEventListener(n.slice(2), v); else if (n === "text") e.textContent = v; else e.setAttribute(n, v === true ? "" : v); } k.flat().forEach((x) => x != null && x !== false && e.append(x)); return e; };
-  const LS = { get(k, d) { try { const v = localStorage.getItem("cq." + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem("cq." + k, JSON.stringify(v)); } catch (e) {} } };
+  // Historial y ajustes se guardan aparte por cada cuenta (en un celular compartido, nadie ve lo de otro).
+  const PROPIAS = ["hist", "ajustes"];
+  const clave = (k) => "cq." + (PROPIAS.includes(k) ? (ME && ME.cuenta ? ME.cuenta : "sin-cuenta") + "." : "") + k;
+  const LS = { get(k, d) { try { const v = localStorage.getItem(clave(k)); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(clave(k), JSON.stringify(v)); } catch (e) {} } };
+  // Las versiones anteriores guardaban un historial compartido entre cuentas: se borra para no mostrarlo a otra persona.
+  try { localStorage.removeItem("cq.hist"); localStorage.removeItem("cq.ajustes"); } catch (e) {}
   const fmt = (n) => Math.round(n).toLocaleString("es-BO");
   const bs = (n) => "Bs " + fmt(n);
-  const r10 = (n) => Math.round(n / 10) * 10;
+  // Redondeo según el tamaño del precio: un producto de Bs 4 no debe quedar en Bs 0.
+  const r10 = (n) => { if (!(n > 0)) return 0; const paso = n < 20 ? 1 : n < 200 ? 5 : 10; return Math.max(paso, Math.round(n / paso) * paso); };
   async function api(ruta, opt = {}) {
     const r = await fetch("/api" + ruta, { credentials: "same-origin", ...opt, headers: opt.body && !(opt.body instanceof FormData) ? { "content-type": "application/json" } : undefined });
     let d = {}; try { d = await r.json(); } catch (e) {}
@@ -39,6 +45,7 @@
     api("/config").then((c) => { CONF = c; }).catch(() => {});
     try { const r = await api("/me"); ME = r.me; ME.pend = r.pagoPendiente; } catch (e) { ME = null; }
     $("#cargando").hidden = true;
+    if (/[?&]dueno\b/.test(location.search)) $("#rCodL").hidden = false;
     if (!ME) { verAuth(); return; }
     verCot();
   }
@@ -65,7 +72,7 @@
   });
   $("#fCrear2").addEventListener("submit", async (ev) => {
     ev.preventDefault(); const b = ev.target.querySelector("button[type=submit]"); $("#rErr").textContent = ""; b.disabled = true;
-    try { await api("/signup", { method: "POST", body: JSON.stringify({ tipo: tipoSel.k, negocio: $("#rNom").value, email: $("#rMail").value, wa: $("#rWa").value, pass: $("#rPass").value, ref: $("#rRef").value }) }); location.hash = ""; await arrancar(); toast("¡Listo! Tienes 3 cotizaciones gratis esta semana."); }
+    try { await api("/signup", { method: "POST", body: JSON.stringify({ tipo: tipoSel.k, negocio: $("#rNom").value, email: $("#rMail").value, wa: $("#rWa").value, pass: $("#rPass").value, ref: $("#rRef").value, codigo: ($("#rCod") || {}).value || undefined }) }); location.hash = ""; await arrancar(); toast("¡Listo! Tienes 3 cotizaciones gratis esta semana."); }
     catch (e) { $("#rErr").textContent = e.message; } finally { b.disabled = false; }
   });
 
@@ -144,11 +151,14 @@
     const r = it.r;
     const nuevo = medio(r.precio_nuevo_bs), repo = medio(r.puesto_en_bolivia_bs);
     const sim = medio(r.similares_bs);
-    const base = nuevo && repo ? nuevo * 0.75 + repo * 0.25 : nuevo || repo || sim;
+    const local = medio(r.marketplace_bs);
+    const base0 = nuevo && repo ? nuevo * 0.75 + repo * 0.25 : nuevo || repo || sim;
+    // Si hay avisos locales del mismo modelo, pesan la mitad: es lo que de verdad se pide en Bolivia.
+    const base = base0 && local ? base0 * 0.5 + local * 0.5 : base0 || local;
     const f = (ESTADOS.find((e) => e[0] === it.estado) || ESTADOS[0])[2];
     const desc = Math.min(0.6, it.det.reduce((a, k) => a + ((DETALLES.find((d) => d[0] === k) || [0, 0, 0])[2] / 100), 0));
     const valor = r10(base * f * (1 - desc));
-    return { valor, rapida: r10(valor * 0.85), alto: r10(valor * 1.15), nuevo, repo, local: medio(r.marketplace_bs), sim, simMin: num((r.similares_bs || {}).min) };
+    return { valor, rapida: r10(valor * 0.85), alto: r10(valor * 1.15), nuevo, repo, local, sim, simMin: num((r.similares_bs || {}).min) };
   }
   const NIVEL = { alta: ["Confianza alta", "pill-alta"], media: ["Confianza media", "pill-med"], baja: ["Confianza baja", "pill-baja"] };
   function veredicto(piden, v) {
@@ -206,6 +216,12 @@
       h("button", { class: "btn btn-primary", type: "button", onclick: () => { $("#res").hidden = true; $("#formCot").hidden = false; } }, "Intentar de nuevo")));
   }
   function nueva() { S.fotos = []; S.det.clear(); $("#inNota").value = ""; $("#inPiden").value = ""; $("#res").hidden = true; $("#formCot").hidden = false; verCot(); window.scrollTo(0, 0); }
+  // Al salir de la cuenta no debe quedar nada de la persona anterior en pantalla.
+  function limpiarPantalla() {
+    S.fotos = []; S.det.clear(); S.estado = "sellado";
+    for (const id of ["inNota", "inPiden", "inVistos"]) { const e = $("#" + id); if (e) e.value = ""; }
+    $("#res").replaceChildren(); $("#res").hidden = true; $("#hist").replaceChildren(); $("#histBox").hidden = true; $("#formCot").hidden = false;
+  }
   function pintarHist() {
     const hist = LS.get("hist", []);
     $("#histBox").hidden = !hist.length || !$("#res").hidden;
@@ -266,7 +282,7 @@
       ["emp", "neg"].includes(ME.plan) || ME.admin ? h("a", { class: "btn btn-ghost", href: "/negocio" }, "Inventario, catálogo y live") : null,
       h("button", { class: "btn btn-ghost", type: "button", onclick: ajustes }, "Ajustes (ciudad y dólar)"),
       ME.admin ? h("a", { class: "btn btn-ghost", href: "/admin" }, "Panel del dueño") : null,
-      h("button", { class: "btn btn-ghost", type: "button", onclick: async () => { await api("/logout", { method: "POST" }).catch(() => {}); ME = null; cerrarHoja(); verAuth(); } }, "Salir de mi cuenta"));
+      h("button", { class: "btn btn-ghost", type: "button", onclick: async () => { await api("/logout", { method: "POST" }).catch(() => {}); ME = null; limpiarPantalla(); cerrarHoja(); verAuth(); } }, "Salir de mi cuenta"));
   });
 
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
