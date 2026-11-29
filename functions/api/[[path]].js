@@ -51,6 +51,7 @@ async function esquema(env) {
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS catalogo (clave TEXT PRIMARY KEY, marca TEXT, modelo TEXT, producto TEXT, datos TEXT, ts INTEGER, usos INTEGER DEFAULT 0)`),
   ]);
   for (const c of ["email TEXT", "tipo TEXT"]) { try { await env.DB.prepare("ALTER TABLE usuarios ADD COLUMN " + c).run(); } catch (e) { /* ya existe */ } }
+  try { await env.DB.prepare("ALTER TABLE cotizaciones ADD COLUMN depto TEXT").run(); } catch (e) { /* ya existe */ }
   listo = true;
 }
 const uno = (env, q, ...a) => env.DB.prepare(q).bind(...a).first();
@@ -208,7 +209,21 @@ const llamarIA = (env, cuerpo, ms) => fetch((env.IA_URL_PRUEBA || "https://api.a
   body: JSON.stringify(cuerpo), signal: AbortSignal.timeout(ms),
 });
 
-async function cotizar(env, u, body) {
+// Departamento de Bolivia donde se cotizó (solo el departamento, nada más preciso): por la conexión, o por la ciudad elegida.
+const DEPTOS = ["La Paz", "Cochabamba", "Santa Cruz", "Oruro", "Potosí", "Chuquisaca", "Tarija", "Beni", "Pando"];
+const CIUDAD_DEPTO = { "la paz": "La Paz", "el alto": "La Paz", cochabamba: "Cochabamba", "santa cruz": "Santa Cruz", oruro: "Oruro", potosi: "Potosí", sucre: "Chuquisaca", tarija: "Tarija", trinidad: "Beni", cobija: "Pando" };
+function departamento(request, p) {
+  const cf = request && request.cf || {};
+  if (cf.country === "BO" && cf.region) {
+    const r = normal(cf.region).replace(/ department$| departamento$/, "").replace(/^departamento de /, "");
+    const d = DEPTOS.find((x) => normal(x) === r);
+    if (d) return d;
+  }
+  if (cf.country && cf.country !== "BO") return "Fuera de Bolivia";
+  return CIUDAD_DEPTO[normal(limpio(p.ciudad, 30))] || "Sin dato";
+}
+
+async function cotizar(env, u, body, request) {
   if (!env.ANTHROPIC_API_KEY) return err("La cotización con IA todavía no está activada. Escríbenos al WhatsApp para una demostración.", 503);
   const imgs = (Array.isArray(body.images) ? body.images : []).slice(0, 3).map((d) => String(d).match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/)).filter(Boolean);
   if (imgs.some((m) => m[2].length > 2.8e6)) return err("La foto es muy pesada. Prueba con otra.", 413);
@@ -298,8 +313,8 @@ async function cotizar(env, u, body) {
     const f = await uno(env, "SELECT COUNT(*) AS n FROM cotizaciones WHERE uid=? AND ok=0 AND ts > ?", u.id, Date.now() - DIA).catch(() => null);
     if (!f || f.n < 5) await devolver(env, u.id, periodo);
   }
-  await run(env, "INSERT INTO cotizaciones VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", cid, u.id, t0, ok, Date.now() - t0, MODELO, usage.in || 0, usage.out || 0, busq,
-    res ? limpio(res.producto, 80) : ("ERR " + porque).slice(0, 200), res ? res.nivel : null, res ? (res.fuentes || []).length : 0, reutilizado ? "reutilizado" : VERSION).catch(() => {});
+  await run(env, "INSERT INTO cotizaciones (id, uid, ts, ok, ms, modelo, tok_in, tok_out, busquedas, producto, confianza, fuentes, version, depto) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", cid, u.id, t0, ok, Date.now() - t0, MODELO, usage.in || 0, usage.out || 0, busq,
+    res ? limpio(res.producto, 80) : ("ERR " + porque).slice(0, 200), res ? res.nivel : null, res ? (res.fuentes || []).length : 0, reutilizado ? "reutilizado" : VERSION, departamento(request, p)).catch(() => {});
   if (!res) return json({ error: "No pude cotizar esta vez. No se te descontó nada; intenta de nuevo o con otra foto.", detalle: u.admin ? porque : undefined }, 502);
   if (res.nivel === "no_cotizable") return json({ text: JSON.stringify(res), noCotizable: true, gratis: true });
   return json({ text: JSON.stringify(res), id: cid });
@@ -412,7 +427,7 @@ export async function onRequest({ request, env, params }) {
     return json({ ok: true, me: await publico(env, await uno(env, "SELECT * FROM usuarios WHERE id=?", u.id)) });
   }
   if (ruta === "/ia/status") return json({ on: !!env.ANTHROPIC_API_KEY });
-  if (ruta === "/cotizar" && M === "POST") return cotizar(env, u, await body());
+  if (ruta === "/cotizar" && M === "POST") return cotizar(env, u, await body(), request);
 
   if (ruta === "/pago" && M === "POST") {
     const f = await request.formData();
@@ -460,14 +475,16 @@ export async function onRequest({ request, env, params }) {
       const dia = "date((ts/1000) - 14400, 'unixepoch')"; // día en hora de La Paz (UTC-4)
       const porDia = await todos(env, `SELECT ${dia} AS d, COUNT(*) AS n, SUM(ok) AS ok, SUM(tok_in) AS tin, SUM(tok_out) AS tout, SUM(busquedas) AS busq, ROUND(AVG(ms)) AS ms FROM cotizaciones WHERE ts > ? GROUP BY d ORDER BY d`, desde);
       const altas = await todos(env, `SELECT date((creado/1000) - 14400, 'unixepoch') AS d, COUNT(*) AS n FROM usuarios WHERE creado > ? GROUP BY d`, desde);
-      const ultimas = await todos(env, "SELECT c.ts, c.ok, c.ms, c.version, c.producto, c.confianza, c.fuentes, c.busquedas, c.tok_in, c.tok_out, u.negocio, u.wa FROM cotizaciones c LEFT JOIN usuarios u ON u.id=c.uid ORDER BY c.ts DESC LIMIT 300");
+      const ultimas = await todos(env, "SELECT c.ts, c.ok, c.ms, c.version, c.depto, c.producto, c.confianza, c.fuentes, c.busquedas, c.tok_in, c.tok_out, u.negocio, u.wa FROM cotizaciones c LEFT JOIN usuarios u ON u.id=c.uid ORDER BY c.ts DESC LIMIT 300");
       const top = await todos(env, "SELECT producto, COUNT(*) AS n FROM cotizaciones WHERE ok=1 AND ts > ? AND producto IS NOT NULL GROUP BY producto ORDER BY n DESC LIMIT 15", desde);
       const quienes = await todos(env, "SELECT u.negocio, u.wa, u.plan, COUNT(*) AS n, MAX(c.ts) AS ultima FROM cotizaciones c JOIN usuarios u ON u.id=c.uid WHERE c.ts > ? GROUP BY c.uid ORDER BY n DESC LIMIT 30", desde);
       for (const q of quienes) q.plan = planDe(q.plan);
       const planes = await todos(env, "SELECT plan, COUNT(*) AS n FROM usuarios GROUP BY plan");
+      const deptos = await todos(env, "SELECT COALESCE(depto, 'Sin dato') AS depto, COUNT(*) AS n FROM cotizaciones WHERE ts > ? GROUP BY depto ORDER BY n DESC", desde);
+      const topDepto = await todos(env, "SELECT COALESCE(depto, 'Sin dato') AS depto, producto, COUNT(*) AS n FROM cotizaciones WHERE ok=1 AND ts > ? AND producto IS NOT NULL GROUP BY depto, producto ORDER BY depto, n DESC", desde);
       const reuso = await uno(env, "SELECT COUNT(*) AS n FROM cotizaciones WHERE version='reutilizado' AND ts > ?", desde);
       const catalogo = await uno(env, "SELECT COUNT(*) AS n FROM catalogo WHERE ts > ?", Date.now() - VIGENCIA);
-      return json({ dias, reutilizadas: reuso.n, enCatalogo: catalogo.n, porDia, altas, ultimas, top, quienes, planes: planes.map((x) => ({ plan: planDe(x.plan), n: x.n })), tc: TC_DEFECTO });
+      return json({ dias, deptos, topDepto, reutilizadas: reuso.n, enCatalogo: catalogo.n, porDia, altas, ultimas, top, quienes, planes: planes.map((x) => ({ plan: planDe(x.plan), n: x.n })), tc: TC_DEFECTO });
     }
     if (ruta === "/admin/pago" && M === "POST") {
       const b = await body();
