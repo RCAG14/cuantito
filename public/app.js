@@ -150,7 +150,7 @@
   $("#inGal").addEventListener("change", (e) => { agregarFotos(e.target.files); e.target.value = ""; });
 
   // El avance se muestra por tiempo (no son pasos confirmados por el servidor), por eso los textos son generales.
-  const PASOS = ["Revisando la foto…", "Buscando precios…", "Comparando…", "Casi listo…"];
+  const PASOS = ["Revisando la foto…", "Buscando precios…", "Comparando…", "Verificando las fuentes…", "Buscando más fuentes para confirmar…"];
   let ctl = null, timer = null, cancelado = false, ocupado = false, ultimo = null;
   $("#btnCancel").addEventListener("click", cancelar);
   $("#btnCot").addEventListener("click", () => { if (!ocupado) cotizar(); });

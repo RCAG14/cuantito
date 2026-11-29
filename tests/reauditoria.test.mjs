@@ -114,17 +114,17 @@ test("R2-04 una llamada cortada sin saber el costo se cuenta como la reserva ent
 });
 test("R2-04 la reserva es un límite real: dos a la vez cerca del tope, pasa una sola", async () => {
   const a = await pagada(), b = await pagada(); const h = diaPrueba();
-  A.sql(`INSERT INTO presup (k, micro) VALUES ('d${h["x-prueba-dia"]}', 850000)`);
+  A.sql(`INSERT INTO presup (k, micro) VALUES ('d${h["x-prueba-dia"]}', 1850000)`);
   const rs = await Promise.all([A.cotizar(a.c, "LENTO taladro", {}, h), A.cotizar(b.c, "LENTO taladro", {}, h)]);
   assert.deepEqual(rs.map((r) => r.s).sort(), [200, 503], JSON.stringify(rs.map((r) => r.j)));
   assert.equal(rs.find((r) => r.s === 503).j.codigo, "presupuesto");
-  assert.ok(microDia(h) <= 1000000, "nunca pasa del tope diario");
+  assert.ok(microDia(h) <= 2000000, "nunca pasa del tope diario (US$ 2)");
 });
 test("R2-04 una búsqueda carísima se anota entera y frena las siguientes", async () => {
   const { c } = await pagada(); const h = diaPrueba();
-  A.sql(`INSERT INTO presup (k, micro) VALUES ('d${h["x-prueba-dia"]}', 750000)`);
+  A.sql(`INSERT INTO presup (k, micro) VALUES ('d${h["x-prueba-dia"]}', 1750000)`);
   assert.equal((await A.cotizar(c, "CARO taladro", {}, h)).s, 200);
-  assert.ok(microDia(h) >= 940000, "el costo real (más que la reserva) quedó anotado: " + microDia(h));
+  assert.ok(microDia(h) >= 1940000, "el costo real (más que la reserva) quedó anotado: " + microDia(h));
   const r = await A.cotizar(c, "taladro otro", {}, h);
   assert.equal(r.s, 503); assert.equal(r.j.codigo, "presupuesto");
 });

@@ -39,7 +39,7 @@ En GitHub corren solas en cada PR y antes de publicar: si una falla, no se publi
 |---|---|---|
 | `ANTHROPIC_API_KEY` | Cotizar con IA. Sin ella, la app ofrece cotizar por WhatsApp. | Para cotizar |
 | `CODIGO_DUENO` | Código secreto (12+ caracteres) para crear o activar la cuenta del dueño. Después de usarlo, se puede borrar. | Una vez |
-| `PRESUPUESTO_DIARIO_USD` | Tope de gasto de IA por día (1 por defecto). | No |
+| `PRESUPUESTO_DIARIO_USD` | Tope de gasto de IA por día (2 por defecto). | No |
 | `PRESUPUESTO_TOTAL_USD` | Lo que cargaste EN TOTAL en Anthropic (4 por defecto). Súbelo solo cuando recargues saldo. | No |
 | `TOPE_DIARIO` | Máximo de cotizaciones por día en todo el sitio (60 por defecto). | No |
 | `TURNSTILE_SITE` y `TURNSTILE_SECRET` | Casilla «No soy un robot» de Cloudflare (gratis) en el registro. Van las DOS: con una sola no se activa y el panel avisa en amarillo. | Recomendado |
@@ -69,7 +69,11 @@ No hay recuperación automática por correo todavía. Procedimiento:
 
 ## Presupuesto de IA
 El panel muestra lo gastado hoy, lo gastado en total y lo que queda (calculado con los precios públicos). Cada cotización en curso
-reserva US$ 0,10; si una se corta sin saber cuánto costó, se deja reservada (no se cuenta como 0). Cada tanto, copia el gasto
+reserva US$ 0,10; si una se corta sin saber cuánto costó, se deja reservada (no se cuenta como 0).
+**Presupuesto escalonado:** si en la primera vuelta hay menos de 2 fuentes del modelo exacto, ningún precio en Bolivia, ninguna fuente
+del modelo o precios contradictorios (más del doble), esa cotización amplía su reserva hasta US$ 0,30 y hace una segunda búsqueda
+(hasta 5 búsquedas más). Ampliar nunca usa el último 15 % del día ni el último 5 % del saldo, y los gratis solo dentro de su cupo.
+Sin ninguna fuente verificable no se da precio (sale «no cotizable» y no se descuenta). En el panel, la versión dice «ampliada». Cada tanto, copia el gasto
 total que dice console.anthropic.com en «Igualar con la consola». Los gratis tienen su propio cupo (60 % del día); los pagados
 tienen prioridad, pero si se acaba el tope del día o el saldo, también se pausan hasta el día siguiente o hasta que recargues.
 

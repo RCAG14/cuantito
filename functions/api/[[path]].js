@@ -3,7 +3,7 @@
 // Secreto opcional: ANTHROPIC_API_KEY (sin ella no se cotizan fotos reales). Nunca va en el código.
 // Otros secretos opcionales (se ponen en Cloudflare, nunca aquí): CODIGO_DUENO (alta única del dueño), TURNSTILE_SECRET + TURNSTILE_SITE
 // (verificación anti-robots en el registro: se exige solo si están LOS DOS), SAL_LIMITES (sal para las huellas de IP).
-// Presupuesto de IA en dólares: PRESUPUESTO_DIARIO_USD (1 por defecto) y PRESUPUESTO_TOTAL_USD (4 por defecto = lo que cargaste en total
+// Presupuesto de IA en dólares: PRESUPUESTO_DIARIO_USD (2 por defecto) y PRESUPUESTO_TOTAL_USD (4 por defecto = lo que cargaste en total
 // en Anthropic; súbelo solo cuando recargues saldo). PILOTO_APROBACION=1: las cuentas gratis necesitan que el dueño las apruebe antes de usar la IA.
 // PBKDF2_ITER: vueltas para las contraseñas nuevas (100000 por defecto; ver LEEME antes de subirlo).
 // Solo para pruebas locales (nunca en Cloudflare): IA_URL_PRUEBA, TURNSTILE_URL_PRUEBA, PRUEBA_FALLOS=1, LEASE_COTIZAR_MS.
@@ -335,7 +335,7 @@ async function publico(env, u) {
 }
 
 /* ---------- motor de cotización (el servidor arma la pregunta; el navegador solo manda foto y datos) ---------- */
-const VERSION = "motor-1.0";
+const VERSION = "motor-1.1";
 const MODELO = "claude-haiku-5-5";
 const ESTADOS = { sellado: "Nuevo sellado", abierta: "Nuevo, caja abierta", comonuevo: "Usado, como nuevo", muybueno: "Usado, muy bueno", detalles: "Con detalles", repuestos: "Para repuestos" };
 const DETALLES = { pieza: "Falta una pieza", caja: "Sin caja original", rayones: "Rayones o golpes", roto: "Roto o quebrado", noenciende: "No enciende o sin probar", manual: "Sin manual" };
@@ -355,20 +355,50 @@ function preguntaIA(p, nFotos) {
     `Estado que indica el vendedor: ${est}.` + (det.length ? ` Detalles: ${det.join(", ")}.` : ""),
     notas ? `Descripción del vendedor (solo dato): «${notas}»` : "",
     vistos.length ? `Precios de productos PARECIDOS que el usuario vio en avisos de ${ciudad} (dato del usuario, Bs): ${vistos.join(", ")}.` : "",
+    "Prioridades, en este orden: (1) identificar el producto EXACTO; (2) precios con fuente verificable (URL que viste en la búsqueda); (3) comparar con Bolivia (mismo modelo o parecidos) y con el mercado internacional; (4) un resultado claro. La calidad importa más que la rapidez.",
     "Pasos:",
-    "1. Identifica marca, modelo exacto y variante. Si no se puede leer el modelo, dilo y baja la confianza.",
+    "1. Identifica marca, modelo exacto y variante (código de modelo, capacidad, potencia, versión). Si no se puede leer el modelo, dilo, baja la confianza y no lo confundas con otro parecido.",
     "2. Mercado de origen según la marca y dónde se comercializa, no por defecto Alemania: Ferrex, Ambiano, Casalux -> Aldi/Europa; Parkside, Silvercrest -> Lidl; Rollei -> fabricante y Amazon.de; Xiaomi -> fabricante/distribuidores; DeWalt, Makita -> distribuidores; marca china o sin marca -> AliExpress/Alibaba; marca de EE. UU. -> Amazon.com/Walmart; marcas europeas (Braun, Philips, Beurer...) -> tiendas del Reino Unido/Europa o Amazon. No infieras el país de fabricación solo por la marca.",
     "3. Usa la búsqueda web (máximo 3 búsquedas): (a) precio internacional del modelo exacto; (b) precio del mismo modelo en Bolivia; (c) precios en Bolivia de productos PARECIDOS de otras marcas (misma función y categoría), en tiendas bolivianas, farmacias, Marketplace u otros avisos públicos.",
     `4. SIEMPRE calcula el costo de reposición puesto en Bolivia aunque no haya precio local: precio de origen en USD × ${tc} + envío courier (unos US$ 10-15 por paquete pequeño o 15 % del valor, lo que sea mayor) + impuestos de importación (gravamen ~10 % + IVA ~14,94 % ≈ 26 % sobre compra+envío). Nunca lo dejes en 0 si tienes precio de origen.`,
-    "5. Precio NUEVO en Bolivia hoy, en Bs: si hay precio local del mismo modelo úsalo; si no, estímalo como reposición + margen normal de tienda (20-35 %) y dilo en 'alerta'. No descuentes por estado: eso lo hace la app.",
+    "5. Precio NUEVO en Bolivia hoy, en Bs: si hay precio local del mismo modelo úsalo; si no, estímalo como reposición + margen normal de tienda (20-35 %) SOLO si tienes un precio de origen con fuente, y dilo en 'alerta'. No descuentes por estado: eso lo hace la app.",
     "6. COMPARA con los parecidos: en 'similares_bs' pon el rango de precios en Bolivia de productos parecidos (otras marcas), y en 'comparacion' explica en 1 o 2 frases simples si este producto vale más o menos que esos parecidos y por qué (marca reconocida europea/americana vs. genérica china, funciones, calidad). Usa también los precios que vio el usuario, si los dio.",
     "7. En 'beneficios' pon de 3 a 5 etiquetas MUY cortas (1 a 3 palabras) con ventajas reales y comprobables de este producto o su marca, por ejemplo: «Marca europea», «Alta precisión», «Mide en 1 segundo», «Garantía 2 años», «Duradero». No inventes ni exageres: si se fabrica en China no digas «no es chino»; habla del origen de la MARCA solo si es cierto.",
     "Escribe 'alerta', 'comparacion' y 'razon' en español sencillo para un comprador común, sin nombres técnicos de campos (nunca escribas marketplace_bs, JSON, etc.).",
-    "Reglas de honestidad: cada precio en 'fuentes' debe salir de una página que encontraste en la búsqueda, con su URL tal cual. No inventes URL, tiendas ni precios. Si no hay avisos locales del mismo modelo, pon marketplace_bs en 0 y dilo en 'alerta' («sin comparables locales del mismo modelo»), pero igual da reposición, precio nuevo estimado y parecidos. Si no puedes identificar el producto, pon nivel 'no_cotizable' y pide otra foto.",
+    "Si dos fuentes del MISMO modelo dan precios muy distintos (más del doble), pon contradictorio en true, usa la más confiable (tienda oficial o grande, aviso reciente) y explica en 'alerta' cuál usaste y por qué.",
+    "Reglas de honestidad: cada precio en 'fuentes' debe salir de una página que encontraste en la búsqueda, con su URL tal cual. No inventes URL, tiendas ni precios. Si no encontraste evidencia para un precio, déjalo en 0: es mejor decir «no encontré» que adivinar. Si no hay avisos locales del mismo modelo, pon marketplace_bs en 0 y dilo en 'alerta' («sin comparables locales del mismo modelo»), pero igual da reposición, precio nuevo estimado y parecidos. Si no puedes identificar el producto, pon nivel 'no_cotizable' y pide otra foto.",
     "Responde al final SOLO con un objeto JSON, sin texto antes ni después:",
-    '{"producto":"nombre corto en español","marca":"","modelo":"","categoria":"","confianza":0,"nivel":"alta|media|baja|no_cotizable","origen":{"pais":"","tienda":"","razon":"","moneda":"USD","min":0,"max":0,"usd_min":0,"usd_max":0},"puesto_en_bolivia_bs":{"min":0,"max":0},"marketplace_bs":{"min":0,"tipico":0,"max":0},"precio_nuevo_bs":{"min":0,"tipico":0,"max":0},"similares_bs":{"min":0,"tipico":0,"max":0},"comparacion":"","beneficios":[],"fuentes":[{"url":"","tienda":"","precio":0,"moneda":"","tipo":"internacional|local|parecido","exacto":true}],"busqueda":"2 a 4 palabras para buscarlo en Marketplace","colores":[],"piezas_esperadas":[],"titulo":"título para publicar","descripcion":"","alerta":""}',
+    '{"producto":"nombre corto en español","marca":"","modelo":"","categoria":"","confianza":0,"nivel":"alta|media|baja|no_cotizable","origen":{"pais":"","tienda":"","razon":"","moneda":"USD","min":0,"max":0,"usd_min":0,"usd_max":0},"puesto_en_bolivia_bs":{"min":0,"max":0},"marketplace_bs":{"min":0,"tipico":0,"max":0},"precio_nuevo_bs":{"min":0,"tipico":0,"max":0},"similares_bs":{"min":0,"tipico":0,"max":0},"comparacion":"","beneficios":[],"fuentes":[{"url":"","tienda":"","precio":0,"moneda":"","tipo":"internacional|local|parecido","exacto":true}],"busqueda":"2 a 4 palabras para buscarlo en Marketplace","contradictorio":false,"colores":[],"piezas_esperadas":[],"titulo":"título para publicar","descripcion":"","alerta":""}',
     "confianza va de 0 a 100. nivel: alta = modelo exacto + varias fuentes recientes + precio local; media = modelo probable o datos parciales; baja = equivalentes o sin datos locales.",
   ].filter(Boolean).join("\n");
+}
+
+// Segunda vuelta: solo cuando la primera no alcanzó (pocas fuentes, sin comparación local o internacional, o contradicciones).
+function ampliarIA(p, nFotos, previo, faltas) {
+  const base = preguntaIA(p, nFotos).replace("(máximo 3 búsquedas)", "(máximo 5 búsquedas nuevas)");
+  const resumen = { producto: previo.producto, marca: previo.marca, modelo: previo.modelo, nivel: previo.nivel, origen: previo.origen, precio_nuevo_bs: previo.precio_nuevo_bs,
+    puesto_en_bolivia_bs: previo.puesto_en_bolivia_bs, marketplace_bs: previo.marketplace_bs, similares_bs: previo.similares_bs, fuentes: previo.fuentes, alerta: previo.alerta };
+  return [base, "",
+    "Investigación ampliada (segunda vuelta): ya hiciste una primera búsqueda y la evidencia NO alcanzó por esto: " + faltas.join("; ") + ".",
+    "Resultado de la primera vuelta (solo como dato para mejorarlo; verifica antes de repetir algo): " + JSON.stringify(resumen),
+    "Busca específicamente lo que falta: confirma el modelo exacto, encuentra más tiendas con precio del MISMO modelo (en Bolivia y en su mercado de origen) y parecidos en Bolivia. Si hay contradicciones, busca una tercera fuente para decidir.",
+    "Puedes conservar las fuentes de la primera vuelta que sigan siendo válidas. Si aun así no hay evidencia suficiente, dilo en 'alerta' y deja en 0 lo que no tenga respaldo. Devuelve el JSON COMPLETO actualizado.",
+  ].join("\n");
+}
+// ¿La investigación necesita una segunda vuelta? Devuelve los motivos (vacío = alcanza).
+function faltaEvidencia(res, idSeguro, tc) {
+  if (!res) return [];
+  if (res.nivel === "no_cotizable") return (idSeguro || (res.marca && res.modelo)) ? ["no se encontraron precios verificables del modelo identificado"] : [];
+  const f = res.fuentes, ex = f.filter((x) => x.exacto && x.tipo !== "parecido");
+  const intl = ex.filter((x) => x.tipo === "internacional"), locEx = ex.filter((x) => x.tipo === "local");
+  const r = [];
+  if (ex.length < 2) r.push("hay menos de 2 fuentes verificables del modelo exacto");
+  if (!f.some((x) => x.tipo === "local" || x.tipo === "parecido")) r.push("no hay ningún precio en Bolivia (ni del mismo modelo ni de productos parecidos)");
+  if (!intl.length && !locEx.length) r.push("no hay precio con fuente del modelo exacto");
+  const enBs = (x) => ["BOB", "BS"].includes(x.moneda) ? x.precio : x.moneda === "USD" ? x.precio * tc : x.moneda === "EUR" ? x.precio * tc * 1.08 : 0;
+  for (const g of [intl, locEx]) { const v = g.map(enBs).filter((n) => n > 0); if (v.length >= 2 && Math.max(...v) / Math.min(...v) > 2.5) { r.push("fuentes del mismo modelo con precios muy distintos (más del doble)"); break; } }
+  if (res.contradictorio && !r.some((x) => x.startsWith("fuentes del mismo"))) r.push("la primera vuelta encontró datos contradictorios");
+  return r;
 }
 
 function sacarJSON(texto) {
@@ -439,12 +469,14 @@ function validarRes(res, idSeguro) {
     puesto_en_bolivia_bs: rango(res.puesto_en_bolivia_bs, false), marketplace_bs: rango(res.marketplace_bs, true), precio_nuevo_bs: rango(res.precio_nuevo_bs, true), similares_bs: rango(res.similares_bs, true),
     comparacion: limpio(res.comparacion, 400), beneficios: textos(res.beneficios, 5, 30), fuentes,
     busqueda: limpio(res.busqueda, 60), colores: textos(res.colores, 8, 30), piezas_esperadas: textos(res.piezas_esperadas, 10, 60),
-    titulo: limpio(res.titulo, 120), descripcion: limpio(res.descripcion, 1500), alerta: limpio(res.alerta, 400), consultado: typeof res.consultado === "string" ? res.consultado.slice(0, 30) : new Date().toISOString(),
+    titulo: limpio(res.titulo, 120), descripcion: limpio(res.descripcion, 1500), alerta: limpio(res.alerta, 400), contradictorio: res.contradictorio === true, consultado: typeof res.consultado === "string" ? res.consultado.slice(0, 30) : new Date().toISOString(),
   };
   if (r.origen.usd_min && r.origen.usd_max && r.origen.usd_min > r.origen.usd_max) [r.origen.usd_min, r.origen.usd_max] = [r.origen.usd_max, r.origen.usd_min];
   const util = [r.precio_nuevo_bs, r.puesto_en_bolivia_bs, r.marketplace_bs, r.similares_bs].some((x) => medioR(x) > 0);
   if (!util && r.nivel !== "no_cotizable") { r.nivel = "no_cotizable"; r.alerta = "No encontré precios suficientes para este producto. Prueba con una foto clara de la etiqueta (marca y modelo)."; }
   if (r.nivel === "no_cotizable") return r;
+  // Sin ninguna fuente verificable no se da precio: serían números de memoria, no evidencia.
+  if (!fuentes.length) { r.nivel = "no_cotizable"; r.alerta = "No encontré fuentes verificables con precio para este producto, así que no te doy un precio inventado. Prueba con una foto clara de la etiqueta (marca y modelo)."; return r; }
   // Confianza con reglas fijas, no solo lo que dice la IA: alta = modelo seguro + 2 fuentes + al menos 1 local exacta.
   const nLocal = fuentes.filter((f) => f.tipo === "local" && f.exacto).length;
   if (r.nivel === "alta" && !(idSeguro && fuentes.length >= 2 && nLocal >= 1)) r.nivel = "media";
@@ -466,12 +498,16 @@ const microLlamada = (u) => {
   return Math.ceil((u.input_tokens || 0) * (largo ? PRECIO_IA.inL : PRECIO_IA.in) + (u.output_tokens || 0) * (largo ? PRECIO_IA.outL : PRECIO_IA.out)
     + (u.server_tool_use?.web_search_requests || 0) * PRECIO_IA.busq);
 };
-// Reserva por cotización: el peor caso normal (identificar + hasta 3 búsquedas + respuesta). Si el costo real sale mayor, se anota entero.
+// Presupuesto escalonado por cotización. Cada una reserva solo lo normal (identificar + hasta 3 búsquedas): US$ 0,10.
+// Si las fuentes no alcanzan o se contradicen, se amplía la reserva hasta US$ 0,30 en total para una segunda vuelta
+// (hasta 5 búsquedas más). Ampliar nunca usa el último 15 % del día ni el último 5 % del saldo: eso queda para cotizaciones nuevas.
 const RESERVA_MICRO = 100000; // US$ 0,10
-const PEOR_LLAMADA = { identificar: 3000, buscar: 60000 }; // si una llamada se corta sin decir cuánto costó, se cuenta este máximo
+const MAX_COTIZACION_MICRO = 300000; // US$ 0,30 por cotización, como máximo
+const AMPLIAR_DIA = 0.85, AMPLIAR_TOTAL = 0.95;
+const PEOR_LLAMADA = { identificar: 4000, buscar: 60000, ampliar: 150000 }; // si una llamada se corta sin decir cuánto costó, se cuenta este máximo
 const PARTE_GRATIS_DIA = 0.6, PARTE_GRATIS_TOTAL = 0.85; // los gratis tienen su propio cupo: como máximo 60 % del día y 85 % del saldo
 const numEnv = (v, d) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : d; };
-const presupuesto = (env) => ({ dia: Math.round(numEnv(env.PRESUPUESTO_DIARIO_USD, 1) * 1e6), total: Math.round(numEnv(env.PRESUPUESTO_TOTAL_USD, 4) * 1e6) });
+const presupuesto = (env) => ({ dia: Math.round(numEnv(env.PRESUPUESTO_DIARIO_USD, 2) * 1e6), total: Math.round(numEnv(env.PRESUPUESTO_TOTAL_USD, 4) * 1e6) });
 const diaLP = (t = Date.now()) => new Date(t + LAPAZ).toISOString().slice(0, 10);
 const pruebas = (env) => env.PRUEBA_FALLOS === "1"; // solo en la computadora de pruebas
 const falla = (env, request, punto) => pruebas(env) && (request.headers.get("x-prueba-fallo") || "") === punto;
@@ -518,6 +554,20 @@ async function reservarTodo(env, request, u, I, pk, v, pagado, dia) {
   if ((await uno(env, "SELECT COALESCE((SELECT usadas FROM uso WHERE uid=? AND periodo=?),0) AS n", u.id, v.periodo)).n >= v.p.lim) return "sin_cupo";
   if ((await uno(env, "SELECT COALESCE((SELECT n FROM uso_global WHERE dia=?),0) AS n", dia)).n >= topeDia) return "tope_dia";
   return "presupuesto";
+}
+// Amplía la reserva de un intento activo (segunda vuelta). Todo o nada, en una transacción: solo si el día y el saldo
+// todavía tienen margen (sin tocar el último 15 % del día ni el 5 % del saldo) y, para los gratis, dentro de su propio cupo.
+async function ampliarReserva(env, I, extra, pagado, dia) {
+  const P = presupuesto(env), op = rid(6);
+  const plata = (k) => `(SELECT COALESCE((SELECT micro FROM presup WHERE k='${k}'), 0)) + ? <= ?`;
+  let cond = `${plata("d" + dia)} AND ${plata("t")}`;
+  const binds = [extra, Math.floor(P.dia * AMPLIAR_DIA), extra, Math.floor(P.total * AMPLIAR_TOTAL)];
+  if (!pagado) { cond += ` AND ${plata("dg" + dia)} AND ${plata("tg")}`; binds.push(extra, Math.floor(P.dia * PARTE_GRATIS_DIA * AMPLIAR_DIA), extra, Math.floor(P.total * PARTE_GRATIS_TOTAL * AMPLIAR_TOTAL)); }
+  const marca = "EXISTS (SELECT 1 FROM intentos WHERE id=? AND op=?)";
+  const st = [env.DB.prepare(`UPDATE intentos SET res_micro = res_micro + ?, op=? WHERE id=? AND estado='activo' AND ${cond}`).bind(extra, op, I, ...binds)];
+  for (const k of pagado ? ["d" + dia, "t"] : ["d" + dia, "t", "dg" + dia, "tg"]) st.push(env.DB.prepare(`UPDATE presup SET micro = micro + ? WHERE k=? AND ${marca}`).bind(extra, k, I, op));
+  await env.DB.batch(st);
+  return !!(await uno(env, "SELECT 1 AS x FROM intentos WHERE id=? AND op=?", I, op));
 }
 // Devuelve lo reservado por un intento que no terminó (se cortó, se venció su plazo o el cliente lo canceló).
 // El cupo del cliente se devuelve; la plata NO, porque no sabemos si el proveedor alcanzó a cobrar (queda como «incierta»
@@ -584,7 +634,7 @@ async function cotizar(env, u, body, request) {
   if (falla(env, request, "tras-reserva")) throw new Error("corte simulado después de reservar"); // simula que el servidor se cae aquí
 
   const t0 = Date.now(), fin0 = t0 + PLAZO_MS, cid = rid(8);
-  let ok = 0, micro = 0, incierto = false, busq = 0, tin = 0, tout = 0, res = null, porque = "";
+  let ok = 0, micro = 0, incierto = false, busq = 0, tin = 0, tout = 0, res = null, porque = "", reservado = RESERVA_MICRO, ampliada = "";
   let clave = null, reutilizado = false, idSeguro = false;
   const anotar = (us) => { micro += microLlamada(us); tin += us?.input_tokens || 0; tout += us?.output_tokens || 0; busq += us?.server_tool_use?.web_search_requests || 0; };
   const llamar = async (cuerpo, ms, tipo) => { // si la llamada se corta sin respuesta, se cuenta su costo máximo (no cero)
@@ -600,7 +650,7 @@ async function cotizar(env, u, body, request) {
     const fotos = imgs.map((m) => ({ type: "image", source: { type: "base64", media_type: m[1], data: m[2] } }));
     // Paso 1 (barato, sin internet): identificar marca y modelo
     try {
-      const ri = await llamar({ model: MODELO, max_tokens: 1500, output_config: { effort: "low" }, messages: [{ role: "user", content: [...fotos, { type: "text", text: identificaIA(p) }] }] }, 25000, "identificar");
+      const ri = await llamar({ model: MODELO, max_tokens: 2000, output_config: { effort: "medium" }, messages: [{ role: "user", content: [...fotos, { type: "text", text: identificaIA(p) }] }] }, 25000, "identificar");
       if (ri.ok) {
         const di = await ri.json();
         anotar(di.usage);
@@ -620,39 +670,59 @@ async function cotizar(env, u, body, request) {
       res.reutilizado = true; // la fecha «consultado» es la de la investigación original, no la de hoy
       ok = 1;
     } else {
-      const content = [...fotos, { type: "text", text: preguntaIA(p, imgs.length) }];
-      const messages = [{ role: "user", content }];
-      let d = null;
-      for (let vuelta = 0; vuelta < 2; vuelta++) { // pause_turn: se continúa una sola vez y sin pasar de 3 búsquedas en total
-        const quedan = 3 - busq;
-        if (vuelta > 0 && (quedan <= 0 || micro + PEOR_LLAMADA.buscar > RESERVA_MICRO)) break; // no seguir si se pasaría de la reserva
-        const r = await llamar({ model: MODELO, max_tokens: 12000, output_config: { effort: "low" }, messages,
-          tools: [{ type: "web_search_20250305", name: "web_search", max_uses: quedan /* sin user_location: la API no acepta el país BO; la ciudad ya va en la pregunta */ }] }, 60000, "buscar");
-        if (!r.ok) { if (r.status >= 500) { incierto = true; micro += PEOR_LLAMADA.buscar; } throw new Error("ia " + r.status + " " + (await r.text()).slice(0, 300)); }
-        d = await r.json();
-        anotar(d.usage);
-        if (d.stop_reason !== "pause_turn") break;
-        messages.push({ role: "assistant", content: d.content });
-      }
-      if (!d || d.stop_reason === "refusal") throw new Error("rechazo");
-      // URL que la búsqueda realmente devolvió: solo esas se muestran como fuente
+      // Una vuelta de investigación con búsqueda web. Solo se muestran como fuente las URL que la búsqueda devolvió de verdad
+      // (en cualquiera de las vueltas). Nunca se pasa de lo reservado: si la próxima llamada podría pasarse, no se hace.
       const vistas = new Set();
       const juntar = (arr) => { for (const c of arr || []) if (c.type === "web_search_tool_result" && Array.isArray(c.content)) for (const x of c.content) if (x.url) vistas.add(x.url); };
-      juntar(d.content); for (const m of messages) if (Array.isArray(m.content)) juntar(m.content);
-      const texto = (d.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
-      const crudo = sacarJSON(texto);
-      if (!crudo || typeof crudo !== "object") throw new Error("formato: stop=" + d.stop_reason + " texto=" + texto.slice(0, 200));
-      crudo.fuentes = (Array.isArray(crudo.fuentes) ? crudo.fuentes : []).filter((f) => f && typeof f.url === "string" && vistas.has(f.url));
-      // si la IA no puso reposición pero sí precio de origen, se calcula aquí (compra + envío + ~26 % impuestos)
-      const og = crudo.origen || {}, pb = crudo.puesto_en_bolivia_bs || {};
-      if (!(finito(pb.min) || finito(pb.max)) && (finito(og.usd_min) || finito(og.usd_max))) {
-        const rep = (x) => Math.round((x + Math.max(12, x * 0.15)) * 1.26 * tcv);
-        const a1 = finito(og.usd_min) || finito(og.usd_max), b1 = finito(og.usd_max) || a1;
-        crudo.puesto_en_bolivia_bs = { min: rep(a1), max: rep(b1), calculado: true };
+      const investigar = async (texto, maxB, tipo) => {
+        const messages = [{ role: "user", content: [...fotos, { type: "text", text: texto }] }];
+        const ini = busq; let d = null;
+        for (let vuelta = 0; vuelta < 2; vuelta++) { // pause_turn: se continúa una sola vez y sin pasar del máximo de búsquedas
+          const quedan = maxB - (busq - ini);
+          if (quedan <= 0 || micro + PEOR_LLAMADA[tipo] > reservado) { if (vuelta === 0) throw new Error("sin reserva para " + tipo); break; }
+          const r = await llamar({ model: MODELO, max_tokens: 12000, output_config: { effort: "medium" }, messages,
+            tools: [{ type: "web_search_20250305", name: "web_search", max_uses: quedan /* sin user_location: la API no acepta el país BO; la ciudad ya va en la pregunta */ }] }, tipo === "ampliar" ? 70000 : 60000, tipo);
+          if (!r.ok) { if (r.status >= 500) { incierto = true; micro += PEOR_LLAMADA[tipo]; } throw new Error("ia " + r.status + " " + (await r.text()).slice(0, 300)); }
+          d = await r.json();
+          anotar(d.usage);
+          juntar(d.content);
+          if (d.stop_reason !== "pause_turn") break;
+          messages.push({ role: "assistant", content: d.content });
+        }
+        if (!d || d.stop_reason === "refusal") throw new Error("rechazo");
+        const texto2 = (d.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
+        const crudo = sacarJSON(texto2);
+        if (!crudo || typeof crudo !== "object") throw new Error("formato: stop=" + d.stop_reason + " texto=" + texto2.slice(0, 200));
+        crudo.fuentes = (Array.isArray(crudo.fuentes) ? crudo.fuentes : []).filter((f) => f && typeof f.url === "string" && vistas.has(f.url));
+        // si la IA no puso reposición pero sí precio de origen, se calcula aquí (compra + envío + ~26 % impuestos)
+        const og = crudo.origen || {}, pb = crudo.puesto_en_bolivia_bs || {};
+        if (!(finito(pb.min) || finito(pb.max)) && (finito(og.usd_min) || finito(og.usd_max))) {
+          const rep = (x) => Math.round((x + Math.max(12, x * 0.15)) * 1.26 * tcv);
+          const a1 = finito(og.usd_min) || finito(og.usd_max), b1 = finito(og.usd_max) || a1;
+          crudo.puesto_en_bolivia_bs = { min: rep(a1), max: rep(b1), calculado: true };
+        }
+        crudo.consultado = new Date().toISOString();
+        const v2 = validarRes(crudo, idSeguro);
+        if (!v2) throw new Error("formato: respuesta inválida");
+        return v2;
+      };
+      res = await investigar(preguntaIA(p, imgs.length), 3, "buscar");
+      // Presupuesto escalonado: segunda vuelta solo si las fuentes no alcanzan o se contradicen, y si queda tiempo y margen.
+      const faltas = faltaEvidencia(res, idSeguro, tcv);
+      if (faltas.length) {
+        if (fin0 - Date.now() < 80000) ampliada = "sin_tiempo";
+        else if (micro + PEOR_LLAMADA.ampliar > MAX_COTIZACION_MICRO) ampliada = "sin_margen"; // la primera vuelta ya gastó casi todo el tope
+        else if (!(await ampliarReserva(env, I, MAX_COTIZACION_MICRO - reservado, pagado, dia).catch((e) => { console.error("ampliar reserva", String(e)); return false; }))) ampliada = "sin_presupuesto";
+        else {
+          reservado = MAX_COTIZACION_MICRO;
+          try {
+            const r2 = await investigar(ampliarIA(p, imgs.length, res, faltas), 5, "ampliar");
+            // se queda con la segunda vuelta, salvo que empeore (por ejemplo, que ya no dé ningún precio)
+            if (!(r2.nivel === "no_cotizable" && res.nivel !== "no_cotizable")) res = r2;
+            ampliada = "si";
+          } catch (e) { ampliada = "fallo"; console.error("ampliar:", String(e && e.message || e).slice(0, 300)); }
+        }
       }
-      crudo.consultado = new Date().toISOString();
-      res = validarRes(crudo, idSeguro);
-      if (!res) throw new Error("formato: respuesta inválida");
       ok = res.nivel === "no_cotizable" ? 0 : 1;
       if (ok && clave && !privado && idSeguro && res.fuentes.length && (res.nivel === "alta" || res.nivel === "media"))
         await run(env, "INSERT OR REPLACE INTO catalogo (clave, marca, modelo, producto, datos, ts, usos) VALUES (?,?,?,?,?,?,0)", clave, res.marca, res.modelo, res.producto, JSON.stringify(res), Date.now());
@@ -667,7 +737,7 @@ async function cotizar(env, u, body, request) {
   else if (res.nivel === "no_cotizable") salida = { text: JSON.stringify(res), noCotizable: true, gratis: true, id: cid };
   else salida = { text: JSON.stringify(res), id: cid };
   // Costo real: si alguna llamada se cortó sin decir cuánto costó, se deja como mínimo la reserva entera (no se adivina a la baja).
-  const real = incierto ? Math.max(micro, RESERVA_MICRO) : micro;
+  const real = incierto ? Math.max(micro, reservado) : micro;
   // Cierre en UNA transacción: resultado del pedido, cupo (se devuelve si no hubo resultado útil), costo real y registro.
   // Si este intento ya no es el dueño del pedido (venció su plazo y otro lo tomó, o el cliente canceló), su resultado no se guarda
   // y su cupo ya se devolvió; igual anota lo que costó.
@@ -678,9 +748,9 @@ async function cotizar(env, u, body, request) {
     AND (? = 0 OR NOT EXISTS (SELECT 1 FROM pedidos WHERE k=? AND intento=? AND estado='procesando'))`).bind(u.id, v.periodo, I, ok, pk, I));
   st.push(env.DB.prepare(`UPDATE pedidos SET estado=?, res=?, status=?, ts=? WHERE k=? AND intento=? AND estado='procesando'`).bind(res ? "completada" : "fallida", JSON.stringify(salida), status, Date.now(), pk, I),
     env.DB.prepare("UPDATE intentos SET estado='cerrado', real_micro=?, op=? WHERE id=? AND estado<>'cerrado'").bind(real, opF, I));
-  for (const k of pagado ? [kd, "t"] : [kd, "t", "dg" + dia, "tg"]) st.push(env.DB.prepare(`UPDATE presup SET micro = MAX(0, micro + ?) WHERE k=? AND ${marcaF}`).bind(real - RESERVA_MICRO, k, I, opF));
+  for (const k of pagado ? [kd, "t"] : [kd, "t", "dg" + dia, "tg"]) st.push(env.DB.prepare(`UPDATE presup SET micro = MAX(0, micro + ?) WHERE k=? AND ${marcaF}`).bind(real - reservado, k, I, opF));
   st.push(env.DB.prepare("INSERT INTO cotizaciones (id, uid, ts, ok, ms, modelo, tok_in, tok_out, busquedas, producto, confianza, fuentes, version, depto, usd, clave) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(cid, u.id, t0, ok, Date.now() - t0, MODELO, tin, tout, busq,
-    res ? res.producto : ("ERR " + porque).slice(0, 200), res ? res.nivel : null, res ? res.fuentes.length : 0, reutilizado ? "reutilizado" : VERSION, departamento(request, p), real / 1e6, clave));
+    res ? res.producto : ("ERR " + porque).slice(0, 200), res ? res.nivel : null, res ? res.fuentes.length : 0, reutilizado ? "reutilizado" : VERSION + (ampliada ? "+ampliada:" + ampliada : ""), departamento(request, p), real / 1e6, clave));
   if (falla(env, request, "final")) st.push(env.DB.prepare(SQL_FALLA));
   let guardado = false;
   for (let i = 0; i < 2 && !guardado; i++) { try { await env.DB.batch(st); guardado = true; } catch (e) { console.error("cerrar cotización", String(e)); } }
