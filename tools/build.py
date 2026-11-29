@@ -72,6 +72,18 @@ cambiar('const opts = { signal: ctl.signal, modelTier: perfil.precision === "alt
 # 5) sin actividad inventada (manual maestro: nada de testimonios ni feed falso)
 cambiar('function feedStart() { feedStop(); if (RM.matches) return;', 'function feedStart() { feedStop(); return;')
 
+# 6) colores verdes de la nueva marca (antes naranja) para que /negocio se vea igual que la web nueva
+verde = """
+<style id="tema-verde">
+:root{--accent:#07784F;--accent-ink:#FFFFFF;--accent-soft:#D9F0E5;--bg:#F4F7F5;--surface:#FFFFFF;--surface-2:#EEF4F0;--ink:#11261C;--ink-2:#2C4338;--muted:#5A6E64;--line:#D7E3DC;--top-bg:rgba(244,247,245,.86)}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--accent:#2FB27D;--accent-ink:#05130D;--accent-soft:#173A2B;--bg:#0E1713;--surface:#16221C;--surface-2:#1B2A22;--ink:#E7F0EB;--ink-2:#C4D4CB;--muted:#97ABA0;--line:#27382F;--nav-bg:rgba(22,34,28,.92);--top-bg:rgba(14,23,19,.86)}}
+:root[data-theme="dark"]{--accent:#2FB27D;--accent-ink:#05130D;--accent-soft:#173A2B;--bg:#0E1713;--surface:#16221C;--surface-2:#1B2A22;--ink:#E7F0EB;--ink-2:#C4D4CB;--muted:#97ABA0;--line:#27382F;--nav-bg:rgba(22,34,28,.92);--top-bg:rgba(14,23,19,.86)}
+</style>
+"""
+html = html.replace("\n</head>\n<body>\n", verde + "\n</head>\n<body>\n", 1)
+html = html.replace("rgba(255,90,20", "rgba(7,120,79").replace("#FF6B2C", "#2FB27D").replace("#FFE4D6", "#D9F0E5").replace("#3A2216", "#173A2B")
+html = html.replace("#FF5A14", "#07784F").replace("#F2601E", "#0A8F5E").replace("#FF7A3D", "#2FB27D")
+
 pub = raiz / "public"
 # la app grande (inventario, catálogo, live) pasa a /negocio; la portada y el cotizador nuevos salen de site/
 (pub / "negocio.html").write_text(html, encoding="utf-8")

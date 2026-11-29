@@ -110,10 +110,10 @@
   .cq-mut{font-size:13px!important;color:#5a6b62!important}
   .cq-tipos{display:grid;gap:10px;margin:12px 0}
   .cq-tipo{display:grid;gap:3px;text-align:left;border:2px solid #dbe5df;background:#fff;border-radius:16px;padding:14px;font:inherit;color:#14231b;cursor:pointer}
-  .cq-tipo b{font-size:18px}.cq-tipo span{color:#41524a;font-size:14px;line-height:1.35}.cq-tipo em{font-style:normal;font-weight:800;color:#c2410c;font-size:14px}
-  .cq-tipo.on,.cq-tipo:focus-visible{border-color:#ff6a1a;background:#fff6f0;outline:none}
+  .cq-tipo b{font-size:18px}.cq-tipo span{color:#41524a;font-size:14px;line-height:1.35}.cq-tipo em{font-style:normal;font-weight:800;color:#07784f;font-size:14px}
+  .cq-tipo.on,.cq-tipo:focus-visible{border-color:#2fb27d;background:#e8f3ee;outline:none}
   .cq-home{position:fixed;inset:0;z-index:8500;color:#fff;font-family:Figtree,system-ui,sans-serif;display:flex;flex-direction:column;
-    background:radial-gradient(120% 70% at 50% 100%,rgba(255,106,26,.28),transparent 60%),radial-gradient(80% 50% at 0% 0%,rgba(47,210,122,.12),transparent 60%),#0f1626}
+    background:radial-gradient(120% 70% at 50% 100%,rgba(47,178,125,.28),transparent 60%),radial-gradient(80% 50% at 0% 0%,rgba(47,210,122,.12),transparent 60%),#05130d}
   .cq-home-top{display:flex;align-items:center;gap:12px;padding:calc(14px + env(safe-area-inset-top)) 16px 8px}
   .cq-ic{width:48px;height:48px;border-radius:14px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#fff;display:grid;place-items:center;cursor:pointer}
   .cq-logo{font:900 26px "Big Shoulders Display",Figtree,sans-serif;letter-spacing:.02em}
@@ -122,7 +122,7 @@
   .cq-home-mid p{margin:0;color:#c6d0e0;font-size:17px;line-height:1.4}
   .cq-chip{align-self:flex-start;margin-top:6px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.08);font-weight:700;font-size:14px;color:#e6ecf5}
   .cq-home-bot{display:flex;flex-direction:column;align-items:center;gap:12px;padding:0 16px calc(28px + env(safe-area-inset-bottom))}
-  .cq-cam{width:92px;height:92px;border-radius:50%;border:0;background:#ff6a1a;color:#fff;display:grid;place-items:center;cursor:pointer;box-shadow:0 0 0 8px rgba(255,106,26,.22),0 12px 30px rgba(0,0,0,.4)}
+  .cq-cam{width:92px;height:92px;border-radius:50%;border:0;background:#2fb27d;color:#fff;display:grid;place-items:center;cursor:pointer;box-shadow:0 0 0 8px rgba(47,178,125,.22),0 12px 30px rgba(0,0,0,.4)}
   .cq-cam:active{transform:scale(.96)}
   .cq-home-bot b{font-size:17px}.cq-gal{border:0;background:none;color:#c6d0e0;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;padding:8px}
   .cq-dr{position:fixed;inset:0;z-index:8600;background:rgba(0,0,0,.5);display:flex}
@@ -311,7 +311,7 @@
     const me = C.me;
     const it = (t, fn) => el("button", { type: "button", onclick: () => { dr.remove(); fn(); } }, t);
     const nav = el("nav", { "aria-label": "Menú" }, el("h3", { text: me.negocio }), el("small", { text: `${me.planNombre}${me.plan === "gratis" ? ` · ${Math.max(0, me.limite - me.usadas)} de ${me.limite} esta semana` : ` · ${me.dias} día${me.dias === 1 ? "" : "s"}`}` }),
-      it("Inicio", () => abrirInicio()), ...secciones().map(([k, t]) => it(t, () => irA(k))), el("hr"),
+      it("Cotizador rápido", () => { location.href = "/app"; }), ...secciones().map(([k, t]) => it(t, () => irA(k))), el("hr"),
       it(me.plan === "gratis" ? "Elegir plan y pagar" : "Cambiar de plan", () => { cerrarInicio(); abrirPlanes(); }),
       it("Mi cuenta", () => { cerrarInicio(); abrirCuenta(); }),
       ...(me.admin ? [it("Panel del dueño", () => { location.href = "/admin"; })] : []));

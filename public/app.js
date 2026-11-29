@@ -23,7 +23,7 @@
 
   /* ---------- hoja (modal) ---------- */
   let ultimoFoco = null;
-  function hoja(...hijos) { ultimoFoco = document.activeElement; $("#ovB").replaceChildren(...hijos); $("#ov").hidden = false; const f = $("#ovB").querySelector("button,a,input,select"); (f || $("#ovX")).focus(); }
+  function hoja(...hijos) { ultimoFoco = document.activeElement; $("#ovB").replaceChildren(...hijos.flat().filter((x) => x != null && x !== false)); $("#ov").hidden = false; const f = $("#ovB").querySelector("button,a,input,select"); (f || $("#ovX")).focus(); }
   function cerrarHoja() { $("#ov").hidden = true; if (ultimoFoco && ultimoFoco.focus) ultimoFoco.focus(); }
   $("#ovX").addEventListener("click", cerrarHoja);
   $("#ov").addEventListener("click", (e) => { if (e.target.id === "ov") cerrarHoja(); });
@@ -248,7 +248,7 @@
         h("span", { class: "grow" }, h("b", { text: it.r.producto || "Producto" }), h("span", { class: "mut small", text: new Date(it.t).toLocaleDateString("es-BO", { day: "numeric", month: "short" }) + (it.piden ? ` · te pedían ${bs(it.piden)}` : "") })),
         h("span", { class: "hv" }, h("b", { text: v.valor ? bs(v.valor) : "—" }), ver ? h("span", { class: "hchip " + ver[0], text: ETQH[ver[0]] }) : null))); }));
     $("#histMas").replaceChildren(negocio
-      ? h("a", { class: "btn btn-ghost", href: "/negocio" }, "Pasar a inventario o descargar")
+      ? h("a", { class: "btn btn-ghost", href: "/negocio#inventario" }, "Pasar a inventario o descargar")
       : h("div", { class: "lock" }, h("span", { class: "lock-ic", "aria-hidden": "true", text: "🔒" }),
           h("div", {}, h("b", { text: "Descargar en Excel o pasar a tu inventario" }), h("span", { class: "mut small", text: "Disponible en los planes Emprendedor y Negocio." })),
           h("button", { class: "btn btn-primary btn-sm", type: "button", onclick: planes }, "Mejorar plan")));
@@ -299,13 +299,13 @@
       h("button", { class: "btn btn-primary", type: "button", onclick: () => { const v = Number(tc.value.replace(",", ".")); LS.set("ajustes", { ciudad: ciudad.value, tc: v >= 5 && v <= 30 ? v : 12.5 }); cerrarHoja(); toast("Ajustes guardados"); } }, "Guardar"));
   }
   $("#btnCuenta").addEventListener("click", () => {
-    const fecha = (t) => new Date(t).toLocaleDateString("es-BO", { weekday: "long", day: "numeric", month: "long" });
+    const fecha = (t) => new Date(t).toLocaleDateString("es-BO", { weekday: "long", day: "numeric", month: "long", year: new Date(t).getFullYear() !== new Date().getFullYear() ? "numeric" : undefined });
     hoja(h("h2", { id: "ovT", text: ME.negocio }), h("p", { class: "mut", text: `WhatsApp ${ME.wa}${ME.email ? " · " + ME.email : ""}` }),
-      h("p", {}, h("b", { text: `Plan ${ME.planNombre}` }), ` · ${ME.usadas} de ${ME.limite} cotizaciones ${ME.periodo === "semana" ? "esta semana" : "en este periodo"}. Se renueva el ${fecha(ME.renueva)}.`),
+      h("p", {}, h("b", { text: `Plan ${ME.planNombre}` }), ` · ${ME.usadas} de ${ME.limite} cotizaciones ${ME.periodo === "semana" ? "esta semana" : "en este periodo"}. ${ME.plan === "gratis" ? "Se renuevan" : "Tu plan vence"} el ${fecha(ME.renueva)}.`),
       ME.vencido ? h("p", { class: "note", text: "Tu plan pagado venció: volviste al plan Gratis. Tu historial sigue aquí." }) : null,
       ME.pend ? h("p", { class: "note", text: "Tienes un pago en revisión." }) : null,
       h("button", { class: "btn btn-primary", type: "button", onclick: planes }, ME.plan === "gratis" ? "Elegir plan y pagar" : "Renovar o cambiar plan"),
-      ["emp", "neg"].includes(ME.plan) || ME.admin ? h("a", { class: "btn btn-ghost", href: "/negocio" }, "Inventario, catálogo y live") : null,
+      ["emp", "neg"].includes(ME.plan) || ME.admin ? h("a", { class: "btn btn-ghost", href: "/negocio#inventario" }, "Inventario, catálogo y live") : null,
       h("button", { class: "btn btn-ghost", type: "button", onclick: ajustes }, "Ajustes (ciudad y dólar)"),
       ME.admin ? h("a", { class: "btn btn-ghost", href: "/admin" }, "Panel del dueño") : null,
       h("button", { class: "btn btn-ghost", type: "button", onclick: async () => { await api("/logout", { method: "POST" }).catch(() => {}); ME = null; limpiarPantalla(); cerrarHoja(); verAuth(); } }, "Salir de mi cuenta"));
