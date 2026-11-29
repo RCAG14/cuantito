@@ -205,7 +205,7 @@ async function cotizar(env, u, body) {
         method: "POST",
         headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
         body: JSON.stringify({ model: MODELO, max_tokens: 12000, output_config: { effort: "low" }, messages,
-          tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 2, user_location: { type: "approximate", country: "BO", city: limpio(p.ciudad, 30) || "La Paz" } }] }),
+          tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 2 }] // sin user_location: la búsqueda no acepta el país BO; la ciudad ya va en la pregunta }),
         signal: AbortSignal.timeout(60000),
       });
       if (!r.ok) throw new Error("ia " + r.status + " " + (await r.text()).slice(0, 300));
