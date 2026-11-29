@@ -28,6 +28,9 @@ for p in 8788 8787; do for i in $(seq 1 90); do curl -s -o /dev/null http://127.
 echo "Bases de pruebas: $PERSIST"
 if [ "${SIN_API:-}" != "1" ]; then node --test --test-concurrency=1 ${SOLO:-tests/api.test.mjs tests/reauditoria.test.mjs}; fi
 if [ "${SIN_NAVEGADOR:-}" != "1" ]; then
-  [ -n "${SOLO_NAV:-}" ] || node tests/navegador.cjs
-  node tests/navegador-r2.cjs
+  if [ -n "${SOLO_NAV:-}" ] && [ -f "${SOLO_NAV}" ]; then node "$SOLO_NAV"; else
+    [ -n "${SOLO_NAV:-}" ] || node tests/navegador.cjs
+    node tests/navegador-r2.cjs
+    node tests/navegador-mas.cjs
+  fi
 fi

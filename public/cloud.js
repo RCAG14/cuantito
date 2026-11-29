@@ -168,6 +168,7 @@
     sessionStorage.removeItem("cq.recargado");
     mostrar();
     pausa = fallo; C.listo = true; if (fallo) estadoGuardado("error"); else pintarBarra();
+    if (!document.querySelector(".cq-menu")) { document.body.append(el("button", { class: "cq-menu", type: "button", "aria-label": "Abrir menú", onclick: abrirMenu }, ico("menu"))); document.body.classList.add("cq-con-menu"); }
     if (LS.getItem("cq.aviso") === "conflicto") { removeItem.call(LS, "cq.aviso"); avisoConflicto(); }
     else if (!r.me.email) pedirCorreo();
     const h0 = location.hash.slice(1);
@@ -224,7 +225,13 @@
   .cq-dr nav button{display:flex;align-items:center;gap:12px;border:0;background:none;text-align:left;padding:13px 10px;border-radius:12px;font:600 17px Figtree,system-ui,sans-serif;color:#14231b;cursor:pointer}
   .cq-dr nav button:hover,.cq-dr nav button:focus-visible{background:#f1f4f2;outline:none}
   .cq-dr nav hr{border:0;border-top:1px solid #e3e9e5;margin:8px 0}
-  body.cq-en-home .cq-bar{display:none}`;
+  body.cq-en-home .cq-bar{display:none}
+  .cq-bar{transition:opacity .5s,transform .5s}
+  .cq-bar.cq-fuera{opacity:0!important;pointer-events:none}
+  @media(max-width:979px){.cq-bar{top:calc(10px + env(safe-area-inset-top));bottom:auto}.cq-bar.cq-fuera{transform:translate(-50%,-14px)}}
+  .cq-menu{position:fixed;z-index:40;top:calc(12px + env(safe-area-inset-top));left:10px;width:44px;height:44px;border-radius:14px;border:1px solid rgba(127,127,127,.25);background:rgba(18,28,24,.72);color:#fff;display:grid;place-items:center;cursor:pointer;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+  body.cq-con-menu header.top{padding-left:62px}
+  body.cq-en-home .cq-menu{display:none}`;
   const st = document.createElement("style"); st.textContent = css;
   document.addEventListener("DOMContentLoaded", () => document.head.append(st));
   const el = (t, a = {}, ...k) => { const e = document.createElement(t); for (const [n, v] of Object.entries(a)) { if (n.startsWith("on")) e.addEventListener(n.slice(2), v); else if (n === "text") e.textContent = v; else e.setAttribute(n, v); } k.flat().forEach((x) => x != null && e.append(x)); return e; };
@@ -347,7 +354,7 @@
       el("p", { text: "3. Abre tu live en tiktok.com con la cuenta que va a mirar. Los «mío» aparecen en Live › TikTok LIVE para que los apartes con un toque." }),
       el("p", { text: "Si generas un código nuevo, el anterior deja de funcionar." }));
   }
-  let barra = null, guardado = "";
+  let barra = null, guardado = "", barraTxt = "", barraHasta = 0;
   function estadoGuardado(s) { guardado = s; pintarBarra(); }
   function pintarBarra() {
     if (!document.body) { document.addEventListener("DOMContentLoaded", pintarBarra, { once: true }); return; }
@@ -365,6 +372,14 @@
       barra = el("div", { class: "cq-bar" }, el("span", { text: txt }),
         pagar ? el("button", { type: "button", onclick: () => abrirPlanes() }, "Pagar") : null,
         el("button", { class: "g", type: "button", onclick: abrirCuenta }, "Cuenta"));
+      // se ve 5 segundos y se va sola (si no la tocas); tu plan y tu cuenta siguen en el menú ☰. Los avisos de error se quedan.
+      // Al volver a pintarla (cada vez que se guarda algo) no vuelve a aparecer: solo si cambia lo que dice.
+      if (guardado !== "error") {
+        if (txt !== barraTxt) { barraTxt = txt; barraHasta = Date.now() + 5000; }
+        const bb = barra, quedan = barraHasta - Date.now();
+        if (quedan <= 0) bb.classList.add("cq-fuera");
+        else { let t = setTimeout(() => bb.classList.add("cq-fuera"), quedan); bb.addEventListener("pointerdown", () => { clearTimeout(t); barraHasta = Date.now() + 8000; t = setTimeout(() => bb.classList.add("cq-fuera"), 8000); }); }
+      } else barraTxt = "";
       if (!pagar && !promptInstalar && me.activo && guardado !== "error") barra.style.opacity = ".92";
     }
     document.body.append(barra);
@@ -389,7 +404,10 @@
     const me = C.me;
     const it = (t, fn) => el("button", { type: "button", onclick: () => { dr.remove(); fn(); } }, t);
     const nav = el("nav", { "aria-label": "Menú" }, el("h3", { text: me.negocio }), el("small", { text: `${me.planNombre}${me.plan === "gratis" ? ` · ${Math.max(0, me.limite - me.usadas)} de ${me.limite} esta semana` : ` · ${me.dias} día${me.dias === 1 ? "" : "s"}`}` }),
-      it("Cotizador rápido", () => { location.href = "/app"; }), ...secciones().map(([k, t]) => it(t, () => irA(k))), el("hr"),
+      it("Cotizar con foto (rápida)", () => { cerrarInicio(); if (window.cqRapida) window.cqRapida(); else irA("cotizar"); }),
+      ...secciones().map(([k, t]) => it(t, () => irA(k))),
+      it("Historial de cotizaciones", () => { cerrarInicio(); if (window.cqHistorial) window.cqHistorial(); else irA("cotizar"); }),
+      it("Cotizador sencillo (/app)", () => { location.href = "/app"; }), el("hr"),
       it(me.plan === "gratis" ? "Elegir plan y pagar" : "Cambiar de plan", () => { cerrarInicio(); abrirPlanes(); }),
       it("Mi cuenta", () => { cerrarInicio(); abrirCuenta(); }),
       ...(me.admin ? [it("Panel del dueño", () => { location.href = "/admin"; })] : []));
@@ -402,7 +420,8 @@
     if (home) home.remove();
     const me = C.me, nombre = String(me.negocio).split(/\s+/)[0];
     const quedan = Math.max(0, me.limite - me.usadas);
-    const foto = (cual) => { cerrarInicio(); location.hash = "cotizar"; const i = document.getElementById(cual); if (i) i.click(); };
+    // la foto desde aquí es la cotización rápida: sacas la foto y se cotiza sola
+    const foto = (cual) => { cerrarInicio(); if (window.cqRapida && cual === "inCam") { window.cqRapida(); return; } location.hash = "cotizar"; const i = document.getElementById(cual); if (i) i.click(); };
     home = el("section", { class: "cq-home", "aria-label": "Inicio" },
       el("div", { class: "cq-home-top" }, el("button", { class: "cq-ic", type: "button", "aria-label": "Abrir menú", onclick: abrirMenu }, ico("menu")), el("span", { class: "cq-logo", text: "CUANTITO" })),
       el("div", { class: "cq-home-mid" }, el("h1", { text: `Hola, ${nombre}` }), el("p", { text: "Sácale una foto a lo que quieres cotizar y Cuantito te dice su precio justo." }),

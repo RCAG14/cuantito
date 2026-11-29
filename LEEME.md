@@ -30,7 +30,7 @@ Cada cambio que se guarda en GitHub se publica solo con `.github/workflows/publi
 anti-robots y aprobación manual activados), y corre:
 - `tests/api.test.mjs`: seguridad, pagos, cupos, presupuesto, catálogo, idempotencia.
 - `tests/reauditoria.test.mjs`: inventario atómico, cotización con cortes y cancelación, presupuesto, pagos y reversión, contraseña, 2 pasos, anti-robots, piloto.
-- `tests/navegador.cjs` y `tests/navegador-r2.cjs`: flujos en el navegador (cliente en celular, panel del dueño, cambio de cuenta, recargar a la mitad, registro desde /app y /negocio). Con `CAPTURAS=carpeta` guarda capturas.
+- `tests/navegador.cjs`, `tests/navegador-r2.cjs` y `tests/navegador-mas.cjs`: flujos en el navegador (cliente en celular, panel del dueño, cambio de cuenta, recargar a la mitad, registro desde /app y /negocio, botón «+» con cotización rápida y profunda, pasar del cotizador rápido al inventario, menú ☰ y barra del plan). `SOLO_NAV=tests/archivo.cjs` corre solo uno. Con `CAPTURAS=carpeta` guarda capturas.
 - `bash tests/ensayo-migracion.sh`: la versión publicada crea datos (con repetidos), la nueva se detiene sin borrar nada, el dueño resuelve, migra, y se vuelve atrás.
 En GitHub corren solas en cada PR y antes de publicar: si una falla, no se publica.
 

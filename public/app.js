@@ -324,6 +324,7 @@
       h("div", { class: "acts" },
         h("a", { class: "btn btn-primary", href: mkUrl(r.busqueda || [r.marca, r.producto].filter(Boolean).join(" ")), target: "_blank", rel: "noopener noreferrer" }, "Buscar en Marketplace"),
         h("button", { class: "btn btn-ghost", type: "button", onclick: () => navigator.clipboard.writeText(resumen).then(() => toast("Resumen copiado"), () => toast(resumen, 6000)) }, "Copiar resumen"),
+        (["emp", "neg"].includes(ME && ME.plan) || (ME && ME.admin)) ? h("button", { class: "btn btn-ghost", type: "button", onclick: () => pasarAInventario(it) }, "Guardar en mi inventario") : null,
         h("button", { class: "btn btn-ghost", type: "button", onclick: nueva }, "Cotizar otro producto"),
         h("button", { class: "btn btn-ghost", type: "button", onclick: verHistorial }, "Ver mi historial"))));
     $("#formCot").hidden = true; $("#res").hidden = false; $("#histBox").hidden = true;
@@ -375,6 +376,12 @@
       : h("div", { class: "lock" }, h("span", { class: "lock-ic", "aria-hidden": "true", text: "🔒" }),
           h("div", {}, h("b", { text: "Inventario, catálogo y reporte en Excel" }), h("span", { class: "mut small", text: "Disponible en los planes Emprendedor y Negocio." })),
           h("button", { class: "btn btn-primary btn-sm", type: "button", onclick: planes }, "Mejorar plan")));
+  }
+  // Pasa esta cotización al inventario de /negocio (la guarda allá como producto, con su foto y su estado)
+  function pasarAInventario(it) {
+    try { localStorage.setItem("cq.pasar", JSON.stringify({ t: Date.now(), cuenta: ME && ME.cuenta, r: it.r, foto: it.foto || it.thumb || "", estado: it.estado })); }
+    catch (e) { toast("No hay espacio en este celular para pasar la foto. Borra fotos viejas e intenta de nuevo."); return; }
+    location.href = "/negocio#inventario";
   }
   function verHistorial() { $("#res").hidden = true; $("#formCot").hidden = false; pintarHist(); $("#histBox").hidden = false; $("#histBox").scrollIntoView({ block: "start", behavior: "smooth" }); }
 
