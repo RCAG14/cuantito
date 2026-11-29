@@ -4,10 +4,18 @@
   "use strict";
   const PFX = "altoque.v2.";
   const LS = window.localStorage;
+  // Hasta confirmar con el servidor de quién es la sesión, no se muestra nada del inventario guardado en este aparato
+  // (así, si entró otra cuenta, nunca ve los datos de la anterior). Si no hay señal, se muestra lo de la última cuenta de este aparato.
+  const verificando = document.createElement("style"); verificando.textContent = "html.cq-ver body>*:not(.cq-ov):not(.cq-bar){visibility:hidden}";
+  document.documentElement.classList.add("cq-ver"); (document.head || document.documentElement).append(verificando);
+  const mostrar = () => document.documentElement.classList.remove("cq-ver");
+  const quitarK = Storage.prototype.removeItem; // el original (sin avisar a la subida)
+  // Datos del negocio de este aparato: se borran al salir y al cambiar de cuenta (aunque no haya señal).
+  const borrarLocal = () => Object.keys(LS).filter((k) => k.startsWith(PFX) || ["cq.uid", "cq.v", "cq.home", "cq.aviso"].includes(k) || k.startsWith("cq.respaldo")).forEach((k) => quitarK.call(LS, k));
   const api = async (ruta, opt = {}) => {
     const r = await fetch("/api" + ruta, { credentials: "same-origin", ...opt, headers: opt.body && !(opt.body instanceof FormData) ? { "content-type": "application/json", ...(opt.headers || {}) } : opt.headers });
     let d = null; try { d = await r.json(); } catch (e) { d = {}; }
-    if (!r.ok) { const e = new Error(d.error || "Error " + r.status); e.status = r.status; throw e; }
+    if (!r.ok) { const e = new Error(d.error || "Error " + r.status); e.status = r.status; e.codigo = d.codigo || ""; e.datos = d; throw e; }
     return d;
   };
   const C = window.CQ = { me: null, conf: null, listo: false };
@@ -22,71 +30,156 @@
       const conf = await confP; if (!conf.ia) return null;
       const fn = async (prompt, opts = {}) => {
         const images = opts.images ? await Promise.all(opts.images.map(aData)) : [];
-        return api("/cotizar", { method: "POST", body: JSON.stringify({ images, params: opts.params || {} }), signal: opts.signal }); // la pregunta la arma el servidor
+        // cada cotización lleva su número: si se corta la señal, se pregunta por ese mismo número y nunca se cobra dos veces
+        const id = crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
+        try { return await api("/cotizar", { method: "POST", body: JSON.stringify({ request_id: id, images, params: opts.params || {} }), signal: opts.signal }); } // la pregunta la arma el servidor
+        catch (e) {
+          if (e.status && !(e.status === 409 && e.codigo === "procesando")) throw e;
+          for (let i = 0; i < 20; i++) { // se cortó: se espera el resultado de esa misma cotización
+            await new Promise((ok) => setTimeout(ok, 3000));
+            const st = await api("/cotizar/estado?id=" + encodeURIComponent(id)).catch(() => null);
+            if (st && st.estado === "completada" && st.resultado) { if (st.resultado.error) throw new Error(st.resultado.error); return st.resultado; }
+            if (st && st.estado !== "procesando") throw new Error("No se pudo cotizar. No se te descontó nada.");
+          }
+          throw e;
+        }
       };
-      fn.limits = async () => ({ images: { maxCount: 5 } });
+      fn.limits = async () => ({ images: { maxCount: 3 } }); // el servidor analiza como máximo 3 fotos
       return fn;
     },
   };
 
   /* ---------- guardar en el servidor ---------- */
-  let sube = null, pausa = true;
+  // Una sola subida a la vez (si hay cambios mientras sube, se vuelve a subir al terminar). Cada subida dice de qué cuenta son
+  // los datos y desde qué versión parte: el servidor no deja pisar cambios más nuevos ni mezclar cuentas.
+  let sube = null, pausa = true, subiendo = false, otraVez = false;
   const setItem = Storage.prototype.setItem, removeItem = Storage.prototype.removeItem;
   function marcar(k) { if (pausa || this !== LS || !String(k).startsWith(PFX)) return; clearTimeout(sube); sube = setTimeout(subir, 2500); }
   Storage.prototype.setItem = function (k, v) { setItem.call(this, k, v); marcar.call(this, k); };
   Storage.prototype.removeItem = function (k) { removeItem.call(this, k); marcar.call(this, k); };
+  // Solo los planes Emprendedor y Negocio guardan en la nube (el servidor también lo revisa).
+  const guardaNube = (me) => !!me && (me.admin || me.plan === "emp" || me.plan === "neg");
+  const datosLocales = () => { const data = {}; for (let i = 0; i < LS.length; i++) { const k = LS.key(i); if (k.startsWith(PFX) && k !== PFX + "cuenta") data[k] = LS.getItem(k); } return data; };
   async function subir() {
-    if (!C.me) return;
-    const data = {};
-    for (let i = 0; i < LS.length; i++) { const k = LS.key(i); if (k.startsWith(PFX) && k !== PFX + "cuenta") data[k] = LS.getItem(k); }
-    const v = Date.now();
-    try { await api("/state", { method: "PUT", body: JSON.stringify({ v, data }) }); setItem.call(LS, "cq.v", String(v)); estadoGuardado("ok"); }
-    catch (e) { estadoGuardado("error"); clearTimeout(sube); sube = setTimeout(subir, 15000); }
+    if (!C.me || pausa || !guardaNube(C.me)) return;
+    if (subiendo) { otraVez = true; return; }
+    const cuenta = C.me.cuenta;
+    if (LS.getItem("cq.uid") !== cuenta) { location.reload(); return; } // en otra pestaña se salió o entró otra cuenta
+    subiendo = true; otraVez = false;
+    const data = datosLocales(), base = Number(LS.getItem("cq.v") || 0);
+    try { const r = await api("/state", { method: "PUT", body: JSON.stringify({ cuenta, base, data }) }); setItem.call(LS, "cq.v", String(r.v)); estadoGuardado("ok"); }
+    catch (e) {
+      if (e.status === 409 && e.codigo === "otra_cuenta") { borrarLocal(); location.reload(); return; }
+      if (e.status === 409) { subiendo = false; conflicto(data); return; }
+      if (e.status === 403) { pausa = true; estadoGuardado("plan"); }
+      else { estadoGuardado("error"); clearTimeout(sube); sube = setTimeout(subir, 15000); }
+    } finally { subiendo = false; }
+    if (otraVez && !pausa) subir();
+  }
+  const claveRespaldo = () => "cq.respaldo." + (C.me ? C.me.cuenta : "x");
+  // Otro aparato guardó algo más nuevo: no se pisa. Lo de este aparato queda como copia (se puede descargar o restaurar)
+  // y se cargan los datos más nuevos del servidor.
+  async function conflicto(mios) {
+    pausa = true;
+    try { setItem.call(LS, claveRespaldo(), JSON.stringify({ t: Date.now(), data: mios })); } catch (e) {}
+    try {
+      const st = await api("/state");
+      Object.keys(LS).filter((k) => k.startsWith(PFX) && k !== PFX + "cuenta").forEach((k) => removeItem.call(LS, k));
+      Object.entries(st.data || {}).forEach(([k, v]) => { if (k.startsWith(PFX)) setItem.call(LS, k, v); });
+      setItem.call(LS, "cq.v", String(st.v || 0)); setItem.call(LS, "cq.aviso", "conflicto");
+      location.reload();
+    } catch (e) { estadoGuardado("error"); }
+  }
+  function leerRespaldo() { try { return JSON.parse(LS.getItem(claveRespaldo())); } catch (e) { return null; } }
+  function bajarRespaldo() {
+    const r = leerRespaldo(); if (!r) return;
+    const u = URL.createObjectURL(new Blob([JSON.stringify(r, null, 1)], { type: "application/json" }));
+    const a = document.createElement("a"); a.href = u; a.download = "cuantito-copia-" + new Date(r.t).toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".json"; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
+  }
+  // Restaurar la copia: lo decide la persona. Reemplaza lo guardado en la nube por la copia de este aparato.
+  async function restaurarRespaldo() {
+    const r = leerRespaldo(); if (!r || !r.data) return;
+    if (!confirm("¿Reemplazar lo guardado en la nube por la copia de este aparato del " + new Date(r.t).toLocaleString("es-BO") + "?")) return;
+    try {
+      const st = await api("/state");
+      const res = await api("/state", { method: "PUT", body: JSON.stringify({ cuenta: C.me.cuenta, base: st.v || 0, data: r.data }) });
+      pausa = true;
+      Object.keys(LS).filter((k) => k.startsWith(PFX) && k !== PFX + "cuenta").forEach((k) => removeItem.call(LS, k));
+      Object.entries(r.data).forEach(([k, v]) => { if (k.startsWith(PFX)) setItem.call(LS, k, v); });
+      setItem.call(LS, "cq.v", String(res.v)); removeItem.call(LS, claveRespaldo()); location.reload();
+    } catch (e) { aviso(e.message); }
   }
   window.addEventListener("pagehide", () => { if (sube) { clearTimeout(sube); subir(); } });
+  // Si en otra pestaña se sale o se entra con otra cuenta, esta pestaña se recarga (y no sube nada de la cuenta anterior).
+  window.addEventListener("storage", (e) => { if (e.key === "cq.uid" && C.me && e.newValue !== C.me.cuenta) { pausa = true; location.reload(); } if (e.key === null) location.reload(); });
 
   function cuentaDesdeMe(me) {
     const prev = (() => { try { return JSON.parse(LS.getItem(PFX + "cuenta")); } catch (e) { return null; } })() || {};
     const d = new Date();
-    return { ...prev, negocio: me.negocio, wa: me.wa, plan: ({ emp: "emp", neg: "neg" })[me.plan] || "cot", desde: me.desde, usadas: Math.max(prev.usadas || 0, me.usadas || 0), mes: d.getFullYear() + "-" + (d.getMonth() + 1) };
+    // el plan, el límite y la fecha de renovación salen del servidor (una sola fuente de planes)
+    return { ...prev, negocio: me.negocio, wa: me.wa, plan: me.admin ? "neg" : ({ emp: "emp", neg: "neg" })[me.plan] || "cot", planNombre: me.planNombre, lim: me.limite, renueva: me.renueva, desde: me.desde, usadas: me.usadas || 0, mes: d.getFullYear() + "-" + (d.getMonth() + 1) };
   }
 
   async function arrancar() {
     let r;
+    // sin respuesta en 8 s (sin señal): se muestra lo de la última cuenta que usó este aparato, sin subir nada
+    const tiempo = setTimeout(() => { if (LS.getItem("cq.uid")) mostrar(); }, 8000);
     try { r = await api("/me"); }
     catch (e) {
-      if (e.status === 401 && LS.getItem("cq.uid")) { // salió o venció la sesión: limpiar este aparato
-        Object.keys(LS).filter((k) => k.startsWith(PFX) || k.startsWith("cq.")).forEach((k) => removeItem.call(LS, k)); location.reload(); return;
+      clearTimeout(tiempo);
+      // salió o venció la sesión: limpiar los datos del negocio y recargar UNA vez (la página de ejemplo vuelve a poner sus datos
+      // de muestra al cargar; sin esta marca se recargaría sin fin). El historial del cotizador rápido está aparte y no se toca.
+      if (e.status === 401 && !sessionStorage.getItem("cq.limpio") && (LS.getItem("cq.uid") || Object.keys(LS).some((k) => k.startsWith(PFX)))) {
+        sessionStorage.setItem("cq.limpio", "1"); borrarLocal(); location.reload(); return;
       }
-      C.listo = true; pintarBarra(); return;
+      if (e.status === 401) borrarLocal();
+      mostrar(); C.listo = true; pintarBarra(); return;
     }
+    clearTimeout(tiempo); sessionStorage.removeItem("cq.limpio");
     C.me = r.me; C.pend = r.pagoPendiente;
-    const nuevoAparato = LS.getItem("cq.uid") !== r.me.wa;
-    const st = await api("/state").catch(() => ({ v: 0, data: {} }));
+    const antes = LS.getItem("cq.uid");
+    const mismaCuenta = antes === r.me.cuenta || (antes && antes === r.me.wa); // las versiones anteriores guardaban el WhatsApp
+    // Otra cuenta (o sin dueño conocido): se borra TODO lo del negocio de este aparato ANTES de pedir los datos al servidor.
+    if (!mismaCuenta) { borrarLocal(); setItem.call(LS, "cq.uid", r.me.cuenta); }
+    else if (antes !== r.me.cuenta) setItem.call(LS, "cq.uid", r.me.cuenta);
+    // Si no se pudo leer lo guardado, NO se asume que está vacío (eso borraría tus datos al subir): se espera a recargar.
+    const st0 = await api("/state").catch(() => null), fallo = !st0, st = st0 || { v: 0, data: {} };
     const local = Number(LS.getItem("cq.v") || 0);
-    let recargar = false;
-    if (nuevoAparato || (st.v && st.v > local)) {
-      if (nuevoAparato) Object.keys(LS).filter((k) => k.startsWith(PFX)).forEach((k) => removeItem.call(LS, k));
+    let recargar = !mismaCuenta;
+    if (!fallo && (!mismaCuenta || (st.v && st.v > local))) {
+      Object.keys(LS).filter((k) => k.startsWith(PFX)).forEach((k) => removeItem.call(LS, k));
       Object.entries(st.data || {}).forEach(([k, v]) => { if (k.startsWith(PFX)) setItem.call(LS, k, v); });
-      setItem.call(LS, "cq.v", String(st.v || Date.now())); setItem.call(LS, "cq.uid", r.me.wa); recargar = true;
+      setItem.call(LS, "cq.v", String(st.v || 0)); recargar = true;
+    }
+    if (fallo && !mismaCuenta) { // cuenta nueva en este aparato y no se pudo leer: queda vacío y sin subir nada
+      setItem.call(LS, "cq.v", "0"); pausa = true;
     }
     const cu = JSON.stringify(cuentaDesdeMe(r.me));
     if (LS.getItem(PFX + "cuenta") !== cu) {
       const viejo = (() => { try { return JSON.parse(LS.getItem(PFX + "cuenta")); } catch (e) { return null; } })();
       setItem.call(LS, PFX + "cuenta", cu);
-      if (!viejo || viejo.plan !== r.me.plan) recargar = true;
+      if (!viejo || viejo.plan !== JSON.parse(cu).plan) recargar = true;
       if (!viejo) { // primera vez en este aparato: el negocio y WhatsApp de la cuenta van a la app
         let cf = {}; try { cf = JSON.parse(LS.getItem(PFX + "conf")) || {}; } catch (e) {}
         cf.negocio = r.me.negocio; cf.wa = r.me.wa; setItem.call(LS, PFX + "conf", JSON.stringify(cf));
       }
     }
-    if (recargar) { location.reload(); return; }
-    pausa = false; C.listo = true; pintarBarra();
-    if (!r.me.email) pedirCorreo();
+    if (recargar && !sessionStorage.getItem("cq.recargado")) { sessionStorage.setItem("cq.recargado", "1"); location.reload(); return; }
+    sessionStorage.removeItem("cq.recargado");
+    mostrar();
+    pausa = fallo; C.listo = true; if (fallo) estadoGuardado("error"); else pintarBarra();
+    if (LS.getItem("cq.aviso") === "conflicto") { removeItem.call(LS, "cq.aviso"); avisoConflicto(); }
+    else if (!r.me.email) pedirCorreo();
     const h0 = location.hash.slice(1);
     if (!h0 || h0 === "cotizar" || h0 === "inicio" || LS.getItem("cq.home")) { removeItem.call(LS, "cq.home"); abrirInicio(); }
-    if (!st.v) subir();
+    if (!fallo && !st.v && guardaNube(r.me)) subir();
     setInterval(leerLive, 1500);
+  }
+  function avisoConflicto() {
+    modal(el("h2", { text: "Había cambios más nuevos" }), el("p", { text: "Desde otro aparato se guardaron cambios más nuevos, así que cargamos esos. Lo que tenías en este aparato quedó guardado como copia: no se perdió." }),
+      el("button", { class: "cq-b", type: "button", onclick: bajarRespaldo }, "Descargar mi copia"),
+      el("button", { class: "cq-b sec", type: "button", onclick: restaurarRespaldo }, "Usar mi copia en vez de los cambios nuevos"),
+      el("p", { class: "cq-mut", text: "Si no sabes cuál elegir, descarga tu copia y sigue con los cambios nuevos." }));
   }
 
   /* ---------- registro y entrada ---------- */
@@ -146,7 +239,7 @@
   const TIPOS = [
     { k: "personal", plan: "personal", t: "Uso personal", d: "Para saber si te están cobrando de más antes de comprar. Foto, valor y fuentes.", p: "40 Bs al mes · 20 cotizaciones (Pro: 70 Bs · 60)" },
     { k: "emprendimiento", plan: "emp", t: "Emprendimiento", d: "Vendes en lives, Marketplace o cajas: cotizar, inventario, catálogo y Excel.", p: "140 Bs al mes · 150 cotizaciones" },
-    { k: "negocio", plan: "neg", t: "Negocio", d: "Tienda con vendedores: todo lo anterior más equipo y reportes.", p: "290 Bs al mes · 300 cotizaciones" },
+    { k: "negocio", plan: "neg", t: "Negocio", d: "Tienda con vendedores: todo lo anterior más lector del live y reportes (equipo en prueba).", p: "290 Bs al mes · 300 cotizaciones" },
   ];
   const tipoDe = (plan) => TIPOS.find((x) => x.plan === plan);
   function tarjetasTipo(sel, alElegir, actual) {
@@ -157,30 +250,10 @@
   // La app llama a esto al tocar «Crear cuenta» o un plan en la página de inicio.
   window.cloudAbrirReg = function (plan) { if (C.me) { abrirPlanes(); return; } abrirRegistro({ tipo: (tipoDe(plan) || {}).k }); };
   window.cloudReg = function () { if (C.me) return true; abrirRegistro({}); return false; };
+  // Las cuentas se crean siempre en /app, que tiene la verificación anti-robots; al terminar se vuelve aquí.
   function abrirRegistro(pre = {}) {
-    const ov = modal(el("h2", { text: "Crea tu cuenta" }), el("p", { text: "Paso 1 de 2 · ¿Para qué vas a usar Cuantito?" }),
-      tarjetasTipo(pre.tipo, (x) => { ov.remove(); abrirDatos({ ...pre, tipo: x.k }); }),
-      el("p", { class: "cq-mut", text: "Todos empiezan gratis: 3 cotizaciones por semana, sin tarjeta. Cuando quieras, cambias de plan sin perder nada." }),
-      el("button", { class: "cq-b sec", type: "button", onclick: () => { ov.remove(); abrirLogin(); } }, "Ya tengo cuenta"));
-  }
-  function abrirDatos(pre) {
-    const T = TIPOS.find((x) => x.k === pre.tipo);
-    const e = el("p", { class: "cq-err" });
-    const n = el("input", { maxlength: "40", value: pre.negocio || "", autocomplete: T.k === "personal" ? "name" : "organization" });
-    const m = el("input", { type: "email", inputmode: "email", maxlength: "254", value: pre.email || "", autocomplete: "email", placeholder: "tunombre@gmail.com" });
-    const w = el("input", { inputmode: "tel", maxlength: "16", value: pre.wa || "", autocomplete: "tel", placeholder: "70000000" });
-    const p = el("input", { type: "password", minlength: "8", autocomplete: "new-password" });
-    const ref = el("input", { maxlength: "20", value: refGuardado, placeholder: "Opcional", autocapitalize: "characters" });
-    const go = el("button", { class: "cq-b", type: "submit" }, "Crear mi cuenta");
-    const ov = modal(el("h2", { text: "Tus datos" }), el("p", { text: `Paso 2 de 2 · ${T.t}` }),
-      el("form", { onsubmit: async (ev) => {
-        ev.preventDefault(); e.textContent = ""; go.disabled = true; go.textContent = "Creando…";
-        try { await api("/signup", { method: "POST", body: JSON.stringify({ tipo: T.k, negocio: n.value, email: m.value, wa: w.value, pass: p.value, ref: ref.value }) }); setItem.call(LS, "cq.uid", ""); setItem.call(LS, "cq.home", "1"); location.hash = ""; location.reload(); }
-        catch (er) { e.textContent = er.message; go.disabled = false; go.textContent = "Crear mi cuenta"; }
-      } }, el("label", { text: T.k === "personal" ? "Tu nombre" : "Nombre de tu negocio" }), n, el("label", { text: "Tu correo (Gmail)" }), m,
-        el("label", { text: "Tu WhatsApp" }), w, el("label", { text: "Crea una contraseña (mínimo 8)" }), p,
-        el("label", { text: "Código de tu paquetería" }), ref, e, go),
-      el("button", { class: "cq-b sec", type: "button", onclick: () => { ov.remove(); abrirRegistro(pre); } }, "Volver"));
+    const q = new URLSearchParams({ volver: "negocio" }); if (pre.tipo) q.set("tipo", pre.tipo); if (refGuardado) q.set("ref", refGuardado);
+    location.href = "/app?" + q.toString() + "#crear";
   }
   function abrirPlanes() {
     const me = C.me, actual = me.plan === "gratis" ? null : me.plan;
@@ -204,14 +277,15 @@
   function abrirLogin(wa0 = "") {
     const e = el("p", { class: "cq-err" });
     const w = el("input", { maxlength: "254", value: wa0, autocomplete: "username", placeholder: "70000000 o tunombre@gmail.com" });
-    const p = el("input", { type: "password", autocomplete: "current-password" });
+    const p = el("input", { type: "password", autocomplete: "current-password", maxlength: "128" });
+    const t = el("input", { inputmode: "numeric", autocomplete: "one-time-code", maxlength: "12" }), tl = el("label", { text: "Código de tu app de autenticación", style: "display:none" });
     const go = el("button", { class: "cq-b", type: "submit" }, "Entrar");
     modal(el("h2", { text: "Entrar a Cuantito" }), el("form", { onsubmit: async (ev) => {
       ev.preventDefault(); e.textContent = ""; go.disabled = true;
-      try { await api("/login", { method: "POST", body: JSON.stringify({ wa: w.value, pass: p.value }) }); setItem.call(LS, "cq.uid", ""); setItem.call(LS, "cq.home", "1"); location.hash = ""; location.reload(); }
-      catch (er) { e.textContent = er.message; go.disabled = false; }
-    } }, el("label", { text: "Tu WhatsApp o tu correo" }), w, el("label", { text: "Contraseña" }), p, e, go),
-      el("p", { text: "¿Olvidaste tu contraseña? Escribe al WhatsApp de Cuantito y te la cambiamos." }),
+      try { await api("/login", { method: "POST", body: JSON.stringify({ wa: w.value, pass: p.value, totp: t.value || undefined }) }); borrarLocal(); setItem.call(LS, "cq.home", "1"); location.hash = ""; location.reload(); }
+      catch (er) { e.textContent = er.message; go.disabled = false; if (er.codigo === "totp") { tl.style.display = "block"; t.style.display = "block"; t.focus(); } }
+    } }, el("label", { text: "Tu WhatsApp o tu correo" }), w, el("label", { text: "Contraseña" }), p, tl, (t.style.display = "none", t), e, go),
+      el("p", { text: "¿Olvidaste tu contraseña? Escríbenos por WhatsApp desde el número de tu cuenta. Para protegerte te pediremos tu correo y, si pagaste, el número de operación; después te damos una clave temporal que cambias en «Mi cuenta»." }),
       el("button", { class: "cq-b sec", type: "button", onclick: (ev) => { ev.target.closest(".cq-ov").remove(); abrirRegistro({}); } }, "Crear cuenta nueva"));
   }
 
@@ -228,7 +302,7 @@
     modal(el("h2", { text: "Pagar tu plan" }),
       el("label", { text: "Plan" }), sel, monto,
       conf.qr ? el("img", { class: "cq-qr", src: "/api/qr", alt: "QR para pagar" }) : el("p", { text: `Pide el QR por WhatsApp al ${conf.wa}.` }),
-      el("p", { text: "1. Escanea el QR desde la app de tu banco. 2. Saca captura del comprobante. 3. Súbela aquí. Tu plan se activa cuando confirmemos el pago, normalmente en menos de 1 hora." }),
+      el("p", { text: "1. Escanea el QR desde la app de tu banco. 2. Saca captura del comprobante. 3. Súbela aquí. Tu plan se activa cuando veamos el dinero en el banco (lo revisamos a mano en horario de atención)." }),
       el("form", { onsubmit: async (ev) => {
         ev.preventDefault(); e.textContent = "";
         if (!foto.files[0]) { e.textContent = "Sube la captura del comprobante."; return; }
@@ -251,7 +325,10 @@
     if (me.plan === "neg") hijos.push(el("button", { class: "cq-b sec", type: "button", onclick: (ev) => { ev.target.closest(".cq-ov").remove(); abrirLector(); } }, "Conectar lector del live"));
     hijos.push(el("button", { class: "cq-b sec", type: "button", onclick: instalar }, "Instalar en este celular"));
     if (me.admin) hijos.push(el("button", { class: "cq-b sec", type: "button", onclick: () => { location.href = "/admin"; } }, "Panel del dueño"));
-    hijos.push(el("button", { class: "cq-b sec", type: "button", onclick: async () => { await api("/logout", { method: "POST" }).catch(() => {}); location.reload(); } }, "Salir de mi cuenta"));
+    if (leerRespaldo()) hijos.push(el("button", { class: "cq-b sec", type: "button", onclick: bajarRespaldo }, "Descargar mi copia guardada"));
+    hijos.push(el("button", { class: "cq-b sec", type: "button", onclick: () => { location.href = "/app"; } }, "Cambiar mi contraseña (en el cotizador › Cuenta)"));
+    // al salir, los datos del negocio se borran de este aparato al instante, aunque no haya señal
+    hijos.push(el("button", { class: "cq-b sec", type: "button", onclick: async () => { pausa = true; borrarLocal(); await api("/logout", { method: "POST" }).catch(() => {}); location.reload(); } }, "Salir de mi cuenta"));
     modal(...hijos);
   }
   async function instalar() {
@@ -282,7 +359,8 @@
     } else {
       let txt = me.plan === "gratis" ? `Gratis: ${Math.max(0, me.limite - me.usadas)} de ${me.limite} esta semana` : `${me.planNombre} · ${me.dias} días`;
       if (C.pend) txt = "Pago en revisión";
-      if (guardado === "error") txt = "Sin conexión, guardando luego";
+      if (guardado === "error") txt = "Sin conexión: tus cambios no se guardaron en la nube todavía";
+      if (guardado === "plan") txt = "Tu plan no guarda en la nube";
       const pagar = !C.pend && (me.plan === "gratis" || me.dias <= 3);
       barra = el("div", { class: "cq-bar" }, el("span", { text: txt }),
         pagar ? el("button", { type: "button", onclick: () => abrirPlanes() }, "Pagar") : null,

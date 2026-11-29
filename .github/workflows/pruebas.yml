@@ -1,0 +1,42 @@
+# Pruebas automáticas con IA simulada (no gasta saldo ni toca bases reales).
+# Corren en cada pull request y también antes de publicar (ver publicar.yml).
+name: Pruebas
+on:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - name: El sitio publicado coincide con las fuentes
+        run: |
+          python3 tools/build.py
+          git diff --stat --exit-code -- public/ || (echo "public/ no está al día: corre python3 tools/build.py y sube los cambios" && exit 1)
+      - name: Navegador para las pruebas
+        run: npx playwright install --with-deps chromium
+      - name: Pruebas de la API y del navegador
+        run: bash tests/correr.sh
+  ensayo-migracion:
+    # la versión publicada hoy crea datos (con repetidos), la nueva se detiene sin borrar nada, se resuelve y migra,
+    # y se vuelve a la anterior sobre la base migrada (ver tests/ensayo-migracion.sh)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - name: Ensayo de migración y vuelta atrás
+        run: bash tests/ensayo-migracion.sh

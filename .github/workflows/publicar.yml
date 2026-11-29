@@ -13,14 +13,17 @@ concurrency:
   group: publicar-${{ github.ref_name }}
   cancel-in-progress: true
 jobs:
+  pruebas:
+    uses: ./.github/workflows/pruebas.yml
   publicar:
+    needs: pruebas # si una prueba falla, no se publica
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       - name: Subir a Cloudflare Pages
         run: |
           # quita espacios o saltos de línea que se cuelan al pegar la llave
