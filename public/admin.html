@@ -23,6 +23,8 @@ input,select{padding:9px;border:1px solid var(--line);border-radius:10px;backgro
 .tbl{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px;background:var(--card)}td,th{border-bottom:1px solid var(--line);padding:8px;text-align:left;white-space:nowrap}
 .bars{display:flex;align-items:flex-end;gap:4px;height:120px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px}.bars div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font-size:11px;color:var(--mut);height:100%}.bars i{display:block;width:100%;background:var(--g);border-radius:4px 4px 0 0;min-height:2px}.bars i.f{background:var(--bad)}
 .pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:800;background:var(--line)}.pend{background:#ffe8c7;color:#6b3a00}.ok{background:#cdeedb;color:#0b4a28}
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:10;padding:16px}.ov .err{color:var(--bad)}
+.alerta{border-radius:14px;padding:12px;margin:8px 0;font-weight:700}.alerta.amarillo{background:#fff1c7;color:#5b4300}.alerta.rojo{background:#ffd9d6;color:#6b0f0a}
 #big{position:fixed;inset:0;background:rgba(0,0,0,.8);display:none;align-items:center;justify-content:center;z-index:9}#big img{max-width:96vw;max-height:92vh}
 </style>
 </head>
@@ -36,9 +38,27 @@ input,select{padding:9px;border:1px solid var(--line);border-radius:10px;backgro
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fecha = (t) => t ? new Date(t).toLocaleString("es-BO", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
-async function api(r, o = {}) { const x = await fetch("/api" + r, { ...o, headers: o.body && !(o.body instanceof FormData) ? { "content-type": "application/json" } : {} }); const d = await x.json().catch(() => ({})); if (!x.ok) throw new Error(d.error || x.status); return d; }
+async function api(r, o = {}, otra = true) {
+  const x = await fetch("/api" + r, { ...o, headers: o.body && !(o.body instanceof FormData) ? { "content-type": "application/json" } : {} });
+  const d = await x.json().catch(() => ({}));
+  // acciones delicadas: si pasaron más de 15 minutos, se vuelve a pedir la contraseña y se repite la acción una vez
+  if (x.status === 401 && d.codigo === "reauth" && otra) { if (await confirmarClave()) return api(r, o, false); throw new Error("Acción cancelada."); }
+  if (!x.ok) throw new Error(d.error || x.status); return d;
+}
+function confirmarClave() {
+  return new Promise((ok) => {
+    const ov = document.createElement("div"); ov.className = "ov";
+    ov.innerHTML = '<form class="c" style="flex-direction:column;align-items:stretch;max-width:360px;margin:auto"><b>Confirma tu contraseña</b><span class="mut">Por seguridad, antes de cambiar pagos, QR, planes o paqueterías.</span><input type="password" autocomplete="current-password" maxlength="128" required><span class="mut err"></span><div class="row"><button>Confirmar</button><button type="button" class="s">Cancelar</button></div></form>';
+    const f = ov.querySelector("form"), inp = f.querySelector("input"), e = f.querySelector(".err");
+    f.querySelector(".s").onclick = () => { ov.remove(); ok(false); };
+    f.onsubmit = async (ev) => { ev.preventDefault(); try { await api("/admin/confirmar", { method: "POST", body: JSON.stringify({ pass: inp.value }) }, false); ov.remove(); ok(true); } catch (er) { e.textContent = er.message; } };
+    document.body.append(ov); inp.focus();
+  });
+}
+// CSV seguro: un texto que empieza con = + - @ (o espacios/controles antes) se trata como texto, no como fórmula de Excel
+const celda = (v) => { let t = String(v ?? ""); if (/^[\s\u0000-\u001f]*[=+\-@]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
 function csv(nombre, filas) {
-  const t = filas.map((f) => f.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";")).join("\r\n");
+  const t = filas.map((f) => f.map(celda).join(";")).join("\r\n");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + t], { type: "text/csv" })); a.download = nombre; a.click();
 }
 let D;
@@ -46,37 +66,64 @@ async function cargar() {
   try { D = await api("/admin/resumen"); } catch (e) { document.title = "Página no encontrada"; document.body.style.visibility = "visible"; document.body.innerHTML = '<p style="padding:40px 16px;text-align:center">Página no encontrada. <a href="/" style="color:#07784f">Ir a Cuantito</a></p>'; return; }
   document.body.style.visibility = "visible";
   const pend = D.pagos.filter((p) => p.estado === "pendiente");
-  const activos = D.usuarios.filter((u) => u.vence > Date.now() && u.plan !== "gratis").length;
+  const activos = D.usuarios.filter((u) => u.plan !== "gratis" && !u.admin).length;
+  const G = D.gasto || {};
   $("#app").innerHTML = `
-  <div class="k"><div><span class="mut">Cuentas</span><b>${D.usuarios.length}</b></div><div><span class="mut">Pagando</span><b>${activos}</b></div>
+  ${(D.migracionesFallidas || []).length ? `<p class="alerta rojo">Hay ${D.migracionesFallidas.length} actualización(es) de la base que fallaron. Avísale a quien te ayuda con el código: ${D.migracionesFallidas.map((m) => esc(m.n)).join(", ")}.</p>` : ""}
+  ${G.alerta ? `<p class="alerta ${G.alerta}">${G.alerta === "rojo" ? "Atención: ya se usó el " + G.pct + " % del presupuesto de IA. Al llegar al 100 % se pausan las cotizaciones (primero las gratis)." : "Aviso: ya se usó el " + G.pct + " % del presupuesto de IA."}</p>` : ""}
+  <h2>Presupuesto de IA</h2>
+  <div class="k"><div><span class="mut">Hoy</span><b>US$ ${(G.hoy || 0).toFixed(2)}</b><span class="mut">de US$ ${(G.diario || 0).toFixed(2)} por día</span></div>
+  <div><span class="mut">Total acumulado</span><b>US$ ${(G.total || 0).toFixed(2)}</b><span class="mut">de US$ ${(G.totalMax || 0).toFixed(2)}</span></div></div>
+  <p class="mut">Es un cálculo con los precios públicos (incluye una reserva por cada cotización en curso). El saldo real lo ves en console.anthropic.com. Los límites se cambian en Cloudflare con PRESUPUESTO_DIARIO_USD y PRESUPUESTO_TOTAL_USD.</p>
+  <div class="k"><div><span class="mut">Cuentas</span><b>${D.totalUsuarios ?? D.usuarios.length}</b>${D.totalUsuarios > D.usuarios.length ? `<span class="mut">se muestran ${D.usuarios.length}</span>` : ""}</div><div><span class="mut">Pagando</span><b>${activos}</b></div>
   <div><span class="mut">Pagos por revisar</span><b>${pend.length}</b></div><div><span class="mut">Cobrado total</span><b>${D.ingresos} Bs</b></div></div>
   <h2>Cotizaciones con IA (últimos 7 días)</h2>
   <div class="k"><div><span class="mut">Hechas</span><b>${D.ia7.n}</b></div><div><span class="mut">Salieron bien</span><b>${D.ia7.ok}</b></div><div><span class="mut">Tardan</span><b>${Math.round(D.ia7.ms / 1000)} s</b></div><div><span class="mut">Búsquedas web</span><b>${D.ia7.busq}</b></div></div>
-  <p class="mut">Tokens usados: ${D.ia7.tin} de entrada y ${D.ia7.tout} de salida. El costo exacto lo ves en tu consola de Anthropic.</p>
+  <p class="mut">Tokens usados: ${D.ia7.tin} de entrada y ${D.ia7.tout} de salida · costo estimado US$ ${(D.ia7.usd || 0).toFixed(2)}. El costo exacto lo ves en tu consola de Anthropic.</p>
   <h2>QR para cobrar</h2>
   <div class="c">${D.qr ? '<img src="/api/qr" alt="Tu QR">' : '<span class="mut">Todavía no subiste tu QR.</span>'}<div class="g"><input type="file" id="qr" accept="image/*"><div class="mut">Sube la foto del QR fijo de tu cuenta del banco. Es el que ven los clientes al pagar.</div></div><button onclick="subirQR()">Subir QR</button></div>
   <h2>Pagos por revisar</h2>
   <p class="mut">Aprueba solo cuando veas el dinero en tu cuenta del banco, no por la foto.</p>
   ${pend.length ? pend.map((p) => `<div class="c"><img src="/api/admin/comprobante/${esc(p.id)}" onclick="ver(this.src)" alt="Comprobante">
-    <div class="g"><b>${esc(p.negocio)}</b> · ${esc(p.wa)}<div class="mut">${esc(p.plan)} · ${esc(p.monto)} Bs · ${fecha(p.creado)}</div></div>
-    <button onclick="pago('${esc(p.id)}','aprobar')">Llegó, activar</button><button class="r" onclick="pago('${esc(p.id)}','rechazar')">No llegó</button></div>`).join("") : '<p class="mut">No hay pagos pendientes.</p>'}
+    <div class="g"><b>${esc(p.negocio)}</b> · ${esc(p.wa)}<div class="mut">${esc(p.plan)} · ${esc(p.monto)} Bs · ${fecha(p.creado)}</div>
+    <input id="ref-${esc(p.id)}" placeholder="N.º de operación del banco" maxlength="40" autocomplete="off"></div>
+    <button onclick="pago('${esc(p.id)}','aprobar', this)">Llegó, activar</button><button class="r" onclick="pago('${esc(p.id)}','rechazar', this)">No llegó</button></div>`).join("") : '<p class="mut">No hay pagos pendientes.</p>'}
+  <p class="mut">Para activar, copia el número de operación que ves en tu banco: así un mismo depósito no puede activar dos planes.</p>
   <h2>Cuentas <button class="s" onclick="bajarUsuarios()">Descargar Excel</button></h2>
   <div class="tbl"><table><tr><th>Negocio</th><th>WhatsApp</th><th>Plan</th><th>Vence</th><th>Cotiz.</th><th>Paquetería</th><th></th></tr>
-  ${D.usuarios.map((u) => `<tr><td>${esc(u.negocio)}</td><td><a href="https://wa.me/591${esc(u.wa)}" target="_blank" rel="noopener">${esc(u.wa)}</a></td><td>${esc(u.plan)}${u.plan_pedido ? ` <span class="pill pend">quiere ${esc(u.plan_pedido)}</span>` : ""}</td><td>${u.vence > Date.now() ? fecha(u.vence) : '<span class="pill">vencido</span>'}</td><td>${u.usadas}</td><td>${esc(u.ref || "")}</td><td><button class="s" onclick="dias('${esc(u.id)}')">+7 días</button></td></tr>`).join("")}</table></div>
+  ${D.usuarios.map((u) => `<tr><td>${esc(u.negocio)}</td><td><a href="https://wa.me/591${esc(u.wa)}" target="_blank" rel="noopener">${esc(u.wa)}</a></td><td>${esc(u.plan)}${u.plan_pedido ? ` <span class="pill pend">quiere ${esc(u.plan_pedido)}</span>` : ""}</td><td>${u.plan === "gratis" ? (u.vencido ? '<span class="pill">vencido</span>' : "—") : fecha(u.vence)}</td><td>${u.usadas} de ${u.limite}</td><td>${esc(u.ref || "")}</td><td><button class="s" onclick="dias('${esc(u.id)}')">+7 días</button></td></tr>`).join("")}</table></div>
+  ${(D.denuncias || []).length ? `<h2>Avisos de error de los clientes</h2><div class="tbl"><table><tr><th>Fecha</th><th>Producto</th><th>Qué dijo</th><th></th></tr>${D.denuncias.map((d) => `<tr><td>${fecha(d.ts)}</td><td>${esc(d.producto || "")}</td><td style="white-space:normal">${esc(d.motivo || "")}</td><td>${d.clave ? `<button class="s" onclick="borrarCat(${guardaClave(d.clave)})">Borrar del catálogo</button>` : ""}</td></tr>`).join("")}</table></div>` : ""}
+  <h2>Catálogo guardado (precios ya investigados)</h2>
+  <p class="mut">Se reutilizan 7 días para no pagar dos veces la misma búsqueda. Si un modelo quedó mal, bórralo y se vuelve a investigar.</p>
+  <div class="row"><input id="catQ" placeholder="Buscar marca o modelo"><button class="s" onclick="verCat()">Buscar</button><button class="r" onclick="borrarCat(null)">Vaciar todo</button></div><div id="cat"></div>
   <h2>Paqueterías afiliadas</h2>
   <p class="mut">Ganan una sola vez por cliente nuevo, cuando su primer pago está aprobado: Personal 10 Bs, Pro 20 Bs, Emprendedor 50 Bs, Negocio 80 Bs. Su link: <b>${location.origin}/?ref=CODIGO</b></p>
   <div class="row"><input id="afC" placeholder="Código (ej. ENVIOSLP)"><input id="afN" placeholder="Nombre"><input id="afW" placeholder="WhatsApp" inputmode="tel"><button onclick="afiliado()">Agregar</button></div>
   <div class="tbl" style="margin-top:8px"><table><tr><th>Código</th><th>Nombre</th><th>WhatsApp</th><th>Clientes</th><th>Le debes</th><th></th></tr>
-  ${D.afiliados.map((a) => `<tr><td>${esc(a.codigo)}</td><td>${esc(a.nombre)}</td><td>${esc(a.wa)}</td><td>${a.referidos}</td><td>${a.debe} Bs</td><td>${a.debe ? `<button class="s" onclick="pagada('${esc(a.codigo)}')">Ya le pagué</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="6" class="mut">Todavía no hay paqueterías.</td></tr>'}</table></div>`;
+  ${D.afiliados.map((a) => `<tr><td>${esc(a.codigo)}</td><td>${esc(a.nombre)}</td><td>${esc(a.wa)}</td><td>${a.referidos} (${a.pagaron} pagaron)</td><td>${a.debe} Bs</td><td>${a.debe ? `<button class="s" onclick="pagada('${esc(a.codigo)}')">Ya le pagué</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="6" class="mut">Todavía no hay paqueterías.</td></tr>'}</table></div>
+  <h2>Lo último que hiciste</h2>
+  <div class="tbl"><table><tr><th>Fecha</th><th>Acción</th><th>Sobre</th><th>Detalle</th></tr>${(D.bitacora || []).map((b) => `<tr><td>${fecha(b.ts)}</td><td>${esc(b.accion)}</td><td>${esc(b.objetivo)}</td><td>${esc(b.detalle)}</td></tr>`).join("") || '<tr><td colspan="4" class="mut">Sin acciones todavía.</td></tr>'}</table></div>`;
 }
+async function verCat() {
+  try { const r = await api("/admin/catalogo?q=" + encodeURIComponent($("#catQ").value)); $("#cat").innerHTML = `<div class="tbl"><table><tr><th>Producto</th><th>Marca y modelo</th><th>Investigado</th><th>Usos</th><th></th></tr>${r.filas.map((f) => `<tr><td>${esc(f.producto)}</td><td>${esc(f.marca)} ${esc(f.modelo)}</td><td>${fecha(f.ts)}</td><td>${f.usos}</td><td><button class="s" onclick="borrarCat(${guardaClave(f.clave)})">Borrar</button></td></tr>`).join("") || '<tr><td colspan="5" class="mut">Nada guardado.</td></tr>'}</table></div>`; }
+  catch (e) { alertar(e); }
+}
+// las claves no van dentro del HTML: se guardan aquí y el botón solo lleva su número
+const CLAVES = []; const guardaClave = (c) => CLAVES.push(String(c)) - 1;
+async function borrarCat(i) { const clave = i == null ? null : CLAVES[i]; try { await api("/admin/catalogo/borrar", { method: "POST", body: JSON.stringify(clave ? { clave } : { todo: true }) }); verCat(); } catch (e) { alertar(e); } }
 function ver(src) { $("#big img").src = src; $("#big").style.display = "flex"; }
-async function pago(id, accion) { try { await api("/admin/pago", { method: "POST", body: JSON.stringify({ id, accion }) }); cargar(); } catch (e) { alertar(e); } }
+async function pago(id, accion, btn) {
+  const ref = (document.getElementById("ref-" + id) || {}).value || "";
+  if (accion === "aprobar" && ref.replace(/[^A-Za-z0-9]/g, "").length < 4) { alertar(new Error("Escribe el número de operación del banco antes de activar.")); return; }
+  if (btn) btn.disabled = true; // evita doble clic
+  try { await api("/admin/pago", { method: "POST", body: JSON.stringify({ id, accion, ref }) }); cargar(); } catch (e) { alertar(e); if (btn) btn.disabled = false; }
+}
 async function dias(id) { try { await api("/admin/usuario", { method: "POST", body: JSON.stringify({ id, dias: 7 }) }); cargar(); } catch (e) { alertar(e); } }
-async function pagada(codigo) { await api("/admin/comision-pagada", { method: "POST", body: JSON.stringify({ codigo }) }); cargar(); }
+async function pagada(codigo) { try { await api("/admin/comision-pagada", { method: "POST", body: JSON.stringify({ codigo, hasta: D.hora }) }); cargar(); } catch (e) { alertar(e); } }
 async function afiliado() { try { await api("/admin/afiliado", { method: "POST", body: JSON.stringify({ codigo: $("#afC").value, nombre: $("#afN").value, wa: $("#afW").value }) }); cargar(); } catch (e) { alertar(e); } }
 async function subirQR() { const f = $("#qr").files[0]; if (!f) return; const fd = new FormData(); fd.append("foto", f); try { await api("/admin/qr", { method: "POST", body: fd }); cargar(); } catch (e) { alertar(e); } }
 function alertar(e) { const p = document.createElement("p"); p.style.color = "var(--bad)"; p.textContent = e.message; $("#app").prepend(p); setTimeout(() => p.remove(), 5000); }
-function bajarUsuarios() { csv("cuantito-cuentas.csv", [["Negocio", "WhatsApp", "Plan", "Plan pedido", "Vence", "Cotizaciones", "Paquetería", "Creado"], ...D.usuarios.map((u) => [u.negocio, u.wa, u.plan, u.plan_pedido, new Date(u.vence).toLocaleDateString("es-BO"), u.usadas, u.ref, new Date(u.creado).toLocaleDateString("es-BO")])]); }
+function bajarUsuarios() { csv("cuantito-cuentas.csv", [["Negocio", "WhatsApp", "Plan", "Plan pedido", "Vence", "Cotizaciones", "Paquetería", "Creado"], ...D.usuarios.map((u) => [u.negocio, u.wa, u.plan, u.plan_pedido, u.plan === "gratis" ? "" : new Date(u.vence).toLocaleDateString("es-BO"), u.usadas + " de " + u.limite, u.ref, new Date(u.creado).toLocaleDateString("es-BO")])]); }
 // ---------- reportes: qué buscan, qué falla, cuántos clientes, cuánto cuesta ----------
 // Precio de la IA (Claude Haiku 5.5, hasta 100 mil tokens por pregunta): US$ 0,10 por millón de entrada, 0,50 de salida; búsqueda web US$ 10 por mil.
 const costo = (tin, tout, busq) => (tin || 0) / 1e6 * 0.10 + (tout || 0) / 1e6 * 0.50 + (busq || 0) * 0.01;
@@ -102,7 +149,7 @@ async function reporte(dias = 14) {
   <div class="tbl"><table><tr><th>Cliente</th><th>WhatsApp</th><th>Plan</th><th>Cotizaciones</th><th>Última</th></tr>${R.quienes.map((q) => `<tr><td>${esc(q.negocio)}</td><td>${esc(q.wa)}</td><td>${esc(q.plan)}</td><td>${q.n}</td><td>${fecha(q.ultima)}</td></tr>`).join("")}</table></div>
   <h2>Últimas búsquedas <button class="s" onclick="bajarBusquedas()">Descargar Excel</button></h2>
   <div class="tbl"><table><tr><th>Fecha</th><th>Cliente</th><th>Depto.</th><th>Producto o motivo de falla</th><th>Resultado</th><th>Fuentes</th><th>Tardó</th><th>Costo</th></tr>
-  ${R.ultimas.slice(0, 60).map((c) => `<tr><td>${fecha(c.ts)}</td><td>${esc(c.negocio || "")}</td><td>${esc(c.depto || "")}</td><td style="white-space:normal;min-width:220px">${esc(c.producto || "")}</td><td>${c.version === "reutilizado" ? '<span class="pill ok">reutilizada</span>' : c.ok ? '<span class="pill ok">bien</span>' : `<span class="pill pend">${esc(c.confianza === "no_cotizable" ? "no identificó" : "falló")}</span>`}${c.ok && c.confianza ? " " + esc(c.confianza) : ""}</td><td>${c.fuentes ?? ""}</td><td>${Math.round((c.ms || 0) / 1000)} s</td><td>US$ ${costo(c.tok_in, c.tok_out, c.busquedas).toFixed(3)}</td></tr>`).join("") || '<tr><td colspan="8" class="mut">Todavía no hay búsquedas.</td></tr>'}</table></div>
+  ${R.ultimas.slice(0, 60).map((c) => `<tr><td>${fecha(c.ts)}</td><td>${esc(c.negocio || "")}</td><td>${esc(c.depto || "")}</td><td style="white-space:normal;min-width:220px">${esc(c.producto || "")}</td><td>${c.version === "reutilizado" ? '<span class="pill ok">reutilizada</span>' : c.ok ? '<span class="pill ok">bien</span>' : `<span class="pill pend">${esc(c.confianza === "no_cotizable" ? "no identificó" : "falló")}</span>`}${c.ok && c.confianza ? " " + esc(c.confianza) : ""}</td><td>${c.fuentes ?? ""}</td><td>${Math.round((c.ms || 0) / 1000)} s</td><td>US$ ${c.usd != null ? Number(c.usd).toFixed(3) : costo(c.tok_in, c.tok_out, c.busquedas).toFixed(3)}</td></tr>`).join("") || '<tr><td colspan="8" class="mut">Todavía no hay búsquedas.</td></tr>'}</table></div>
   <p class="mut">El costo es un cálculo aproximado con los precios públicos de la IA. El cobro real lo ves en console.anthropic.com → Gasto y uso.</p>`;
 }
 function bajarBusquedas() { csv("cuantito-busquedas.csv", [["Fecha", "Cliente", "WhatsApp", "Departamento", "Producto o falla", "Resultado", "Confianza", "Fuentes", "Segundos", "Costo US$"], ...R.ultimas.map((c) => [new Date(c.ts).toLocaleString("es-BO"), c.negocio, c.wa, c.depto, c.producto, c.ok ? "bien" : "falló", c.confianza, c.fuentes, Math.round((c.ms || 0) / 1000), costo(c.tok_in, c.tok_out, c.busquedas).toFixed(4)])]); }

@@ -54,9 +54,10 @@
       <label><span id="rNomL">Tu nombre</span><input id="rNom" maxlength="40" autocomplete="name"></label>
       <label>Tu correo (Gmail)<input id="rMail" type="email" inputmode="email" maxlength="254" autocomplete="email" placeholder="tunombre@gmail.com"></label>
       <label>Tu WhatsApp<input id="rWa" inputmode="tel" maxlength="16" autocomplete="tel" placeholder="70000000"></label>
-      <label>Crea una contraseña (mínimo 8)<input id="rPass" type="password" minlength="8" autocomplete="new-password"></label>
+      <label>Crea una contraseña (mínimo 8)<input id="rPass" type="password" minlength="8" maxlength="128" autocomplete="new-password"></label>
       <label>Código de tu paquetería <span class="mut">(opcional)</span><input id="rRef" maxlength="20" autocapitalize="characters"></label>
-      <label id="rCodL" hidden>Código del dueño<input id="rCod" type="password" autocomplete="off" maxlength="80"></label>
+      <label id="rCodL" hidden>Código del dueño<input id="rCod" type="password" autocomplete="off" maxlength="200"></label>
+      <div id="rTs"></div>
       <p class="err" id="rErr" role="alert"></p>
       <button class="btn btn-primary" type="submit">Crear mi cuenta</button>
       <button class="btn btn-ghost" type="button" id="rVolver">Volver</button>

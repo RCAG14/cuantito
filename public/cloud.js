@@ -24,7 +24,7 @@
         const images = opts.images ? await Promise.all(opts.images.map(aData)) : [];
         return api("/cotizar", { method: "POST", body: JSON.stringify({ images, params: opts.params || {} }), signal: opts.signal }); // la pregunta la arma el servidor
       };
-      fn.limits = async () => ({ images: { maxCount: 5 } });
+      fn.limits = async () => ({ images: { maxCount: 3 } }); // el servidor analiza como máximo 3 fotos
       return fn;
     },
   };
@@ -35,37 +35,59 @@
   function marcar(k) { if (pausa || this !== LS || !String(k).startsWith(PFX)) return; clearTimeout(sube); sube = setTimeout(subir, 2500); }
   Storage.prototype.setItem = function (k, v) { setItem.call(this, k, v); marcar.call(this, k); };
   Storage.prototype.removeItem = function (k) { removeItem.call(this, k); marcar.call(this, k); };
+  // Solo los planes Emprendedor y Negocio guardan en la nube (el servidor también lo revisa).
+  const guardaNube = (me) => !!me && (me.admin || me.plan === "emp" || me.plan === "neg");
   async function subir() {
-    if (!C.me) return;
+    if (!C.me || pausa || !guardaNube(C.me)) return;
     const data = {};
     for (let i = 0; i < LS.length; i++) { const k = LS.key(i); if (k.startsWith(PFX) && k !== PFX + "cuenta") data[k] = LS.getItem(k); }
-    const v = Date.now();
-    try { await api("/state", { method: "PUT", body: JSON.stringify({ v, data }) }); setItem.call(LS, "cq.v", String(v)); estadoGuardado("ok"); }
-    catch (e) { estadoGuardado("error"); clearTimeout(sube); sube = setTimeout(subir, 15000); }
+    const base = Number(LS.getItem("cq.v") || 0), v = Math.max(Date.now(), base + 1);
+    try { await api("/state", { method: "PUT", body: JSON.stringify({ v, base, data }) }); setItem.call(LS, "cq.v", String(v)); estadoGuardado("ok"); }
+    catch (e) {
+      if (e.status === 409) { conflicto(data); return; }
+      if (e.status === 403) { pausa = true; estadoGuardado("plan"); return; }
+      estadoGuardado("error"); clearTimeout(sube); sube = setTimeout(subir, 15000);
+    }
+  }
+  // Otro aparato guardó algo más nuevo: no se pisa. Se guarda una copia de lo de este aparato y se cargan los datos más nuevos.
+  async function conflicto(mios) {
+    pausa = true;
+    try { setItem.call(LS, "cq.respaldo", JSON.stringify({ t: Date.now(), data: mios })); } catch (e) {}
+    try {
+      const st = await api("/state");
+      Object.keys(LS).filter((k) => k.startsWith(PFX) && k !== PFX + "cuenta").forEach((k) => removeItem.call(LS, k));
+      Object.entries(st.data || {}).forEach(([k, v]) => { if (k.startsWith(PFX)) setItem.call(LS, k, v); });
+      setItem.call(LS, "cq.v", String(st.v || 0));
+      alert("Había cambios más nuevos guardados desde otro aparato. Cargamos esos cambios y guardamos una copia de lo que tenías aquí (pídela por WhatsApp si la necesitas).");
+      location.reload();
+    } catch (e) { estadoGuardado("error"); }
   }
   window.addEventListener("pagehide", () => { if (sube) { clearTimeout(sube); subir(); } });
 
   function cuentaDesdeMe(me) {
     const prev = (() => { try { return JSON.parse(LS.getItem(PFX + "cuenta")); } catch (e) { return null; } })() || {};
     const d = new Date();
-    return { ...prev, negocio: me.negocio, wa: me.wa, plan: ({ emp: "emp", neg: "neg" })[me.plan] || "cot", desde: me.desde, usadas: Math.max(prev.usadas || 0, me.usadas || 0), mes: d.getFullYear() + "-" + (d.getMonth() + 1) };
+    // el plan, el límite y la fecha de renovación salen del servidor (una sola fuente de planes)
+    return { ...prev, negocio: me.negocio, wa: me.wa, plan: me.admin ? "neg" : ({ emp: "emp", neg: "neg" })[me.plan] || "cot", planNombre: me.planNombre, lim: me.limite, renueva: me.renueva, desde: me.desde, usadas: me.usadas || 0, mes: d.getFullYear() + "-" + (d.getMonth() + 1) };
   }
 
   async function arrancar() {
     let r;
     try { r = await api("/me"); }
     catch (e) {
-      if (e.status === 401 && LS.getItem("cq.uid")) { // salió o venció la sesión: limpiar este aparato
-        Object.keys(LS).filter((k) => k.startsWith(PFX) || k.startsWith("cq.")).forEach((k) => removeItem.call(LS, k)); location.reload(); return;
+      if (e.status === 401 && LS.getItem("cq.uid")) { // salió o venció la sesión: limpiar los datos del negocio de este aparato
+        // (el historial del cotizador rápido está guardado aparte por cuenta y no se toca)
+        Object.keys(LS).filter((k) => k.startsWith(PFX) || ["cq.uid", "cq.v", "cq.home", "cq.respaldo"].includes(k)).forEach((k) => removeItem.call(LS, k)); location.reload(); return;
       }
       C.listo = true; pintarBarra(); return;
     }
     C.me = r.me; C.pend = r.pagoPendiente;
     const nuevoAparato = LS.getItem("cq.uid") !== r.me.wa;
-    const st = await api("/state").catch(() => ({ v: 0, data: {} }));
+    // Si no se pudo leer lo guardado, NO se asume que está vacío (eso borraría tus datos al subir): se espera a recargar.
+    const st0 = await api("/state").catch(() => null), fallo = !st0, st = st0 || { v: 0, data: {} };
     const local = Number(LS.getItem("cq.v") || 0);
     let recargar = false;
-    if (nuevoAparato || (st.v && st.v > local)) {
+    if (!fallo && (nuevoAparato || (st.v && st.v > local))) {
       if (nuevoAparato) Object.keys(LS).filter((k) => k.startsWith(PFX)).forEach((k) => removeItem.call(LS, k));
       Object.entries(st.data || {}).forEach(([k, v]) => { if (k.startsWith(PFX)) setItem.call(LS, k, v); });
       setItem.call(LS, "cq.v", String(st.v || Date.now())); setItem.call(LS, "cq.uid", r.me.wa); recargar = true;
@@ -74,18 +96,18 @@
     if (LS.getItem(PFX + "cuenta") !== cu) {
       const viejo = (() => { try { return JSON.parse(LS.getItem(PFX + "cuenta")); } catch (e) { return null; } })();
       setItem.call(LS, PFX + "cuenta", cu);
-      if (!viejo || viejo.plan !== r.me.plan) recargar = true;
+      if (!viejo || viejo.plan !== JSON.parse(cu).plan) recargar = true;
       if (!viejo) { // primera vez en este aparato: el negocio y WhatsApp de la cuenta van a la app
         let cf = {}; try { cf = JSON.parse(LS.getItem(PFX + "conf")) || {}; } catch (e) {}
         cf.negocio = r.me.negocio; cf.wa = r.me.wa; setItem.call(LS, PFX + "conf", JSON.stringify(cf));
       }
     }
     if (recargar) { location.reload(); return; }
-    pausa = false; C.listo = true; pintarBarra();
+    pausa = fallo; C.listo = true; if (fallo) estadoGuardado("error"); else pintarBarra();
     if (!r.me.email) pedirCorreo();
     const h0 = location.hash.slice(1);
     if (!h0 || h0 === "cotizar" || h0 === "inicio" || LS.getItem("cq.home")) { removeItem.call(LS, "cq.home"); abrirInicio(); }
-    if (!st.v) subir();
+    if (!fallo && !st.v && guardaNube(r.me)) subir();
     setInterval(leerLive, 1500);
   }
 
@@ -146,7 +168,7 @@
   const TIPOS = [
     { k: "personal", plan: "personal", t: "Uso personal", d: "Para saber si te están cobrando de más antes de comprar. Foto, valor y fuentes.", p: "40 Bs al mes · 20 cotizaciones (Pro: 70 Bs · 60)" },
     { k: "emprendimiento", plan: "emp", t: "Emprendimiento", d: "Vendes en lives, Marketplace o cajas: cotizar, inventario, catálogo y Excel.", p: "140 Bs al mes · 150 cotizaciones" },
-    { k: "negocio", plan: "neg", t: "Negocio", d: "Tienda con vendedores: todo lo anterior más equipo y reportes.", p: "290 Bs al mes · 300 cotizaciones" },
+    { k: "negocio", plan: "neg", t: "Negocio", d: "Tienda con vendedores: todo lo anterior más lector del live y reportes (equipo en prueba).", p: "290 Bs al mes · 300 cotizaciones" },
   ];
   const tipoDe = (plan) => TIPOS.find((x) => x.plan === plan);
   function tarjetasTipo(sel, alElegir, actual) {
@@ -228,7 +250,7 @@
     modal(el("h2", { text: "Pagar tu plan" }),
       el("label", { text: "Plan" }), sel, monto,
       conf.qr ? el("img", { class: "cq-qr", src: "/api/qr", alt: "QR para pagar" }) : el("p", { text: `Pide el QR por WhatsApp al ${conf.wa}.` }),
-      el("p", { text: "1. Escanea el QR desde la app de tu banco. 2. Saca captura del comprobante. 3. Súbela aquí. Tu plan se activa cuando confirmemos el pago, normalmente en menos de 1 hora." }),
+      el("p", { text: "1. Escanea el QR desde la app de tu banco. 2. Saca captura del comprobante. 3. Súbela aquí. Tu plan se activa cuando veamos el dinero en el banco (lo revisamos a mano en horario de atención)." }),
       el("form", { onsubmit: async (ev) => {
         ev.preventDefault(); e.textContent = "";
         if (!foto.files[0]) { e.textContent = "Sube la captura del comprobante."; return; }
@@ -282,7 +304,8 @@
     } else {
       let txt = me.plan === "gratis" ? `Gratis: ${Math.max(0, me.limite - me.usadas)} de ${me.limite} esta semana` : `${me.planNombre} · ${me.dias} días`;
       if (C.pend) txt = "Pago en revisión";
-      if (guardado === "error") txt = "Sin conexión, guardando luego";
+      if (guardado === "error") txt = "Sin conexión: tus cambios no se guardaron en la nube todavía";
+      if (guardado === "plan") txt = "Tu plan no guarda en la nube";
       const pagar = !C.pend && (me.plan === "gratis" || me.dias <= 3);
       barra = el("div", { class: "cq-bar" }, el("span", { text: txt }),
         pagar ? el("button", { type: "button", onclick: () => abrirPlanes() }, "Pagar") : null,

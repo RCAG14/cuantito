@@ -128,3 +128,7 @@ input,select{width:100%;min-height:48px;padding:10px 12px;border:1px solid var(-
 @media (min-width:520px){.lock{grid-template-columns:auto 1fr auto}.lock-ic{grid-row:auto}.lock .btn{grid-column:auto;width:auto;margin-top:0}}
 @media (prefers-reduced-motion: reduce){.rfoto,.scan1,.golpe,.rc>*,.hist li,#formCot,#vAuth,.prog{animation:none}}
 @media (max-width:420px){.app .logo{font-size:22px}.app .mark{width:28px;height:28px}.chip{font-size:12px;padding:5px 8px}.btn-sm{padding:0 10px}}
+
+/* enlace con aspecto de texto (reportar error, salir en todos los aparatos) */
+.lnk{background:none;border:0;padding:6px 0;color:var(--g,#07784f);font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;text-align:left}
+#rTs{min-height:0;margin:6px 0}

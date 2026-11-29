@@ -1719,7 +1719,7 @@ function planCard(nombre, precio, feats, cta, href, main) {
   return h("article", { class: "plan" + (main ? " main" : "") },
     main ? h("span", { class: "ribbon", text: "Recomendado" }) : null,
     h("h3", { text: nombre }),
-    typeof precio === "number" ? h("p", { class: "price" }, h("small", { text: P.sym }), h("b", { class: "num", text: fmt(precio) }), h("span", { text: "/mes" })) : h("p", { class: "price" }, h("b", { text: precio })),
+    typeof precio === "number" ? h("p", { class: "price" }, h("small", { text: "Bs" }), h("b", { class: "num", text: fmt(precio) }), h("span", { text: "/mes" })) : h("p", { class: "price" }, h("b", { text: precio })),
     h("ul", { class: "checks" }, feats.map((f) => h("li", { text: f }))),
     h("a", { class: "btn " + (main ? "btn-primary" : "btn-ghost"), href }, cta));
 }
@@ -1730,18 +1730,20 @@ function renderPlanes() {
   sel.value = PAISES.some(([c]) => c === p) ? p : "XX";
   $("#paisHint").textContent = ({ manual: "Elegido por ti", wa: "Según tu WhatsApp", hora: "Según la hora de tu celular", idioma: "Según el idioma de tu celular" })[pi.por] || "";
   $("#plans").replaceChildren(
-    planCard("Prueba", "Gratis", ["3 días de uso", "Hasta 50 cotizaciones en esos 3 días", "Todas las funciones"], "Probar gratis", "#cotizar", false),
-    planCard("Cotizador", P.cot, ["Hasta 50 cotizaciones al mes", "Precio justo, rango alto y rango sospechoso", "Comparativa con Marketplace", "Solo cotizar, sin inventario"], "Quiero este", "#cotizar", false),
-    planCard("Emprendedor", P.emp, ["150 cotizaciones al mes", "1 usuario", "Inventario, catálogo y lives", "Comparativa con Marketplace"], "Empezar", "#cotizar", true),
-    planCard("Negocio", P.neg, ["500 cotizaciones al mes", "Hasta 3 usuarios", "Ranking y reporte de ventas", "Precio mínimo por vendedor"], "Ver equipo", "#equipo", false));
-  $("#planFine").textContent = `¿Se acabaron las cotizaciones del mes? Paquete extra de 100 por ${money(P.extra)}. ` + (p === "BO" ? "Precios en bolivianos para Bolivia." : "Fuera de Bolivia los precios van en dólares.");
+    // Los mismos planes que cobra el servidor (manual maestro): una sola fuente, sin pruebas de 3 días ni paquetes extra.
+    planCard("Gratis", "Gratis", ["3 cotizaciones por semana", "Foto, valor y fuentes", "Se renueva cada lunes"], "Empezar gratis", "#cotizar", false),
+    planCard("Personal", 40, ["20 cotizaciones cada 30 días", "Historial en tu celular"], "Quiero este", "#cotizar", false),
+    planCard("Cotizador Pro", 70, ["60 cotizaciones cada 30 días", "Para comprar y revender seguido"], "Quiero este", "#cotizar", false),
+    planCard("Emprendedor", 140, ["150 cotizaciones cada 30 días", "Inventario, catálogo y reporte en Excel", "Guardado en la nube"], "Empezar", "#cotizar", true),
+    planCard("Negocio + Live", 290, ["300 cotizaciones cada 30 días", "Todo lo de Emprendedor", "Lector del live (en prueba)", "Equipo y ranking (en prueba)"], "Ver planes", "#cotizar", false));
+  $("#planFine").textContent = "Precios en bolivianos, por 30 días. Se paga con QR y se activa cuando confirmamos el pago.";
   renderAff();
 }
 $("#selPais").addEventListener("change", (e) => { conf.pais = e.target.value; saveConf(); haptic(); renderPlanes(); renderUso(); toast("Precios en " + (plan().sym === "Bs" ? "bolivianos" : "dólares")); });
 let affN = 10;
 function renderAff() {
   const P = plan();
-  $("#affLead").textContent = `Cada paquetería tiene su código. Cuando un cliente nuevo paga su primer mes con ese código, la paquetería gana ${money(P.aff)}.`;
+  $("#affLead").textContent = `Cada paquetería tiene su código. Cuando un cliente nuevo paga su primer mes con ese código, la paquetería gana una sola vez entre Bs 10 y Bs 80 según el plan (el ejemplo usa Emprendedor: ${money(P.aff)}).`;
   $("#affPor").textContent = money(P.aff);
   $("#affSym").textContent = P.sym;
   countTo($("#affGana"), affN * P.aff);
@@ -2319,7 +2321,7 @@ function rangosBlk(r) {
   const out = h("div", { class: "rg-v", style: "color:var(--ink-2)" }, h("b", { text: "¿Cuánto te piden?" }), h("span", { text: "Escribe el precio y te digo si es ganga, justo, caro o sospechoso." }));
   const pinta = (p) => {
     let t, col, txt;
-    if (p < sos) { t = "¡Ojo!"; col = "var(--bad,#D33A3A)"; txt = `Demasiado barato para lo que vale. Revisa que funcione, que no sea falso ni robado antes de pagar.`; }
+    if (p < sos) { t = "¡Ojo!"; col = "var(--bad,#D33A3A)"; txt = `Mucho menos de lo que suele costar. Antes de pagar, revisa que funcione, que sea original y pide que te muestren de dónde viene.`; }
     else if (p < lo) { t = "Ganga"; col = "var(--ok,#16A05A)"; txt = `Está ${bs(lo - p)} por debajo del precio justo. Buena compra si está en buen estado.`; }
     else if (p <= hi) { t = "Precio justo"; col = "var(--ok,#16A05A)"; txt = `Está dentro de lo normal (Bs ${fmt(lo)}–${fmt(hi)}).`; }
     else { t = "Caro"; col = "var(--warn)"; txt = `Te cobran unos ${bs(p - tip)} de más. Ofrece cerca de ${bs(tip)}.`; }
@@ -3388,7 +3390,8 @@ function renderUso() {
   const P = plan(), lim = usoLimite(), n = Math.min(usoN, lim), d = new Date(), prox = new Date(d.getFullYear(), d.getMonth() + 1, 1);
   $("#usoN").textContent = String(n); $("#usoDe").textContent = "de " + lim;
   $("#usoPlan").textContent = `Plan ${planAct().n}`;
-  $("#usoHint").textContent = `Cotizaciones usadas este mes. Se renuevan el 1 de ${MESES_L[prox.getMonth()]}.` + (n >= lim ? ` Se acabaron: paquete extra de 100 por ${money(P.extra)}.` : "");
+  const ren = cuenta && cuenta.renueva ? new Date(cuenta.renueva) : prox;
+  $("#usoHint").textContent = `Cotizaciones usadas en este periodo. Se renuevan el ${ren.getDate()} de ${MESES_L[ren.getMonth()]}.` + (n >= lim ? " Se acabaron: puedes cambiar a un plan con más cotizaciones." : "");
   requestAnimationFrame(() => $("#ring").style.setProperty("--v", (n / lim * 100).toFixed(1)));
 }
 $("#btnInvitar").addEventListener("click", () => toast("En la versión web le llega un enlace por WhatsApp para crear su usuario.", 3600));
@@ -3445,17 +3448,17 @@ const L_CSS = "\n/* Layout: hero con demo del medidor -> c\u00f3mo funciona -> p
 const LDATA = [
   { img: "img/ej-reloj-1.jpg", obj: "Reloj Krontaler", ask: "Te piden 120 Bs", deg: -30, v: "Ganga", c: "#3FD487", note: "Está bajo el precio justo. Si lo revendes a 170 Bs, ganas unos 50 Bs.", r: ["menos de 90 Bs", "150–220 Bs", "más de 240 Bs"] },
   { img: "img/ej-molinillos-1.jpg", obj: "Molinillos Ambiano (2)", ask: "Te piden 1.100 Bs", deg: 68, v: "Caro", c: "#FF7070", note: "Te están cobrando unos 380 Bs de más. Ofrece cerca de 720 Bs.", r: ["menos de 400 Bs", "650–780 Bs", "más de 850 Bs"] },
-  { img: "img/ej-rollei-1.jpg", obj: "Cámara Rollei HD-32", ask: "Te piden 120 Bs", deg: -74, v: "¡Ojo!", c: "#FF7070", note: "Demasiado barata para ser nueva. Revisa que funcione y que no sea robada antes de pagar.", r: ["menos de 350 Bs", "550–850 Bs", "más de 900 Bs"] }];
-const PLAN_DEF = {
-  prueba: { n: "Prueba gratis", lim: 50, hide: [] },
-  cot: { n: "Cotizador", lim: 50, hide: ["inventario", "live", "equipo"] },
-  emp: { n: "Emprendedor", lim: 150, hide: ["equipo"] },
-  neg: { n: "Negocio", lim: 500, hide: [] } };
+  { img: "img/ej-rollei-1.jpg", obj: "Cámara Rollei HD-32", ask: "Te piden 120 Bs", deg: -74, v: "¡Ojo!", c: "#FF7070", note: "Mucho menos de lo que suele costar nueva. Revisa que funcione y pide que te muestren de dónde viene.", r: ["menos de 350 Bs", "550–850 Bs", "más de 900 Bs"] }];
+const PLAN_DEF = { // nombres y límites de respaldo; los reales llegan del servidor en cuenta.planNombre y cuenta.lim
+  prueba: { n: "Gratis", lim: 3, hide: [] },
+  cot: { n: "Cotizador", lim: 20, hide: ["inventario", "live", "equipo"] },
+  emp: { n: "Emprendedor", lim: 150, hide: ["live", "equipo"] },
+  neg: { n: "Negocio + Live", lim: 300, hide: [] } };
 let cuenta = store.get("cuenta", null);
 if (cuenta && !PLAN_DEF[cuenta.plan]) cuenta = null;
 const mesKey = () => { const d = new Date(); return d.getFullYear() + "-" + (d.getMonth() + 1); };
 if (cuenta && cuenta.plan !== "prueba" && cuenta.mes !== mesKey()) { cuenta.mes = mesKey(); cuenta.usadas = 0; store.set("cuenta", cuenta); }
-const planAct = () => PLAN_DEF[cuenta ? cuenta.plan : "neg"];
+const planAct = () => { const b = PLAN_DEF[cuenta ? cuenta.plan : "neg"]; return cuenta && cuenta.lim ? { ...b, n: cuenta.planNombre || b.n, lim: cuenta.lim } : b; };
 const soloCot = () => !!cuenta && cuenta.plan === "cot";
 const diasPrueba = () => cuenta && cuenta.plan === "prueba" ? Math.max(0, 3 - Math.floor((Date.now() - cuenta.desde) / 864e5)) : null;
 function aplicarPlan() {
