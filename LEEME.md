@@ -26,9 +26,12 @@ Cada cambio que se guarda en GitHub se publica solo con `.github/workflows/publi
 `app/` es el código de la app; `npm run build` arma `public/index.html` desde ahí.
 
 ## Pruebas (IA simulada, no gasta saldo)
-`bash tests/correr.sh` (o `npm test`) levanta una base local nueva, una IA simulada y el servidor, y corre:
-- `tests/api.test.mjs`: seguridad, pagos, cupos, presupuesto, catálogo, idempotencia (27 pruebas).
-- `tests/navegador.cjs`: flujos en el navegador (cliente en celular y panel del dueño). Con `CAPTURAS=carpeta` guarda capturas.
+`bash tests/correr.sh` (o `npm test`) levanta bases locales nuevas, una IA simulada y dos servidores (uno normal y otro con
+anti-robots y aprobación manual activados), y corre:
+- `tests/api.test.mjs`: seguridad, pagos, cupos, presupuesto, catálogo, idempotencia.
+- `tests/reauditoria.test.mjs`: inventario atómico, cotización con cortes y cancelación, presupuesto, pagos y reversión, contraseña, 2 pasos, anti-robots, piloto.
+- `tests/navegador.cjs` y `tests/navegador-r2.cjs`: flujos en el navegador (cliente en celular, panel del dueño, cambio de cuenta, recargar a la mitad, registro desde /app y /negocio). Con `CAPTURAS=carpeta` guarda capturas.
+- `bash tests/ensayo-migracion.sh`: la versión publicada crea datos (con repetidos), la nueva se detiene sin borrar nada, el dueño resuelve, migra, y se vuelve atrás.
 En GitHub corren solas en cada PR y antes de publicar: si una falla, no se publica.
 
 ## Variables y secretos en Cloudflare (nunca en el código)
@@ -37,14 +40,44 @@ En GitHub corren solas en cada PR y antes de publicar: si una falla, no se publi
 | `ANTHROPIC_API_KEY` | Cotizar con IA. Sin ella, la app ofrece cotizar por WhatsApp. | Para cotizar |
 | `CODIGO_DUENO` | Código secreto (12+ caracteres) para crear o activar la cuenta del dueño. Después de usarlo, se puede borrar. | Una vez |
 | `PRESUPUESTO_DIARIO_USD` | Tope de gasto de IA por día (1 por defecto). | No |
-| `PRESUPUESTO_TOTAL_USD` | Tope de gasto total (4 por defecto). Súbelo solo cuando recargues saldo en Anthropic. | No |
+| `PRESUPUESTO_TOTAL_USD` | Lo que cargaste EN TOTAL en Anthropic (4 por defecto). Súbelo solo cuando recargues saldo. | No |
 | `TOPE_DIARIO` | Máximo de cotizaciones por día en todo el sitio (60 por defecto). | No |
-| `TURNSTILE_SITE` y `TURNSTILE_SECRET` | Casilla «No soy un robot» de Cloudflare (gratis) en el registro. | No |
+| `TURNSTILE_SITE` y `TURNSTILE_SECRET` | Casilla «No soy un robot» de Cloudflare (gratis) en el registro. Van las DOS: con una sola no se activa y el panel avisa en amarillo. | Recomendado |
+| `PILOTO_APROBACION` | Pon `1` para que las cuentas gratis nuevas no coticen hasta que tú las apruebes en el panel (botón «Aprobar»). Las que pagan se aprueban solas. | Recomendado al inicio |
+| `PBKDF2_ITER` | Vueltas para guardar contraseñas (100000 por defecto). Súbelo solo después de «Medir» en el panel (ver abajo). | No |
 | `SAL_LIMITES` | Sal para las huellas de IP de los límites anti-abuso. | No |
 Pruebas (Preview) y en vivo (Production) tienen cada una sus propios valores y su propia base de datos.
+`PRUEBA_FALLOS`, `IA_URL_PRUEBA`, `TURNSTILE_URL_PRUEBA` y `LEASE_COTIZAR_MS` son SOLO para las pruebas en la computadora: nunca los pongas en Cloudflare.
+
+## Seguridad de la cuenta del dueño
+- Contraseña de 12 caracteres o más. Cámbiala en «Mi cuenta › Cambiar contraseña»: se cierran todos los demás aparatos y se desconecta el lector del live.
+- Activa la verificación en 2 pasos en el panel (sección «Seguridad de tu cuenta») con Google Authenticator u otra app gratis. Guarda en PAPEL los 8 códigos de recuperación: cada uno sirve una vez si pierdes el celular.
+- Si alguien ocupó tu número antes de que crearas tu cuenta: entra a `/app?dueno` con tu `CODIGO_DUENO`. Se pone una contraseña nueva y se cierran todas las sesiones anteriores de esa cuenta. Revisa el correo que te muestra.
+- Contraseñas (PBKDF2): hoy 100 mil vueltas. Es menos de lo que se recomienda hoy (600 mil) y queda como excepción documentada: en el plan gratis de Cloudflare cada pedido tiene poco tiempo de CPU y todavía no se midió en el servidor real. En el panel, «Medir en este servidor» dice cuánto tarda. Si subes `PBKDF2_ITER`, cada persona pasa al número nuevo cuando vuelve a entrar. **Cuidado:** si después vuelves a una versión anterior del código, quienes ya pasaron al número nuevo no podrán entrar (la versión anterior no entiende ese formato). Antes de volver atrás, deja `PBKDF2_ITER` sin poner y usa «Clave temporal» para esas cuentas.
+
+## Si un cliente olvidó su contraseña
+No hay recuperación automática por correo todavía. Procedimiento:
+1. Que te escriba desde el WhatsApp de su cuenta (no de otro número).
+2. Pídele el correo con el que se registró y, si pagó, el número de operación de su depósito. Compáralos con el panel.
+3. Si todo coincide, toca «Clave temporal» en su fila: se cierran sus sesiones y se muestra una clave UNA sola vez. Mándasela por ese WhatsApp y pídele que la cambie en «Mi cuenta».
+4. Si algo no coincide, no la des.
+
+## Pagos
+- Aprueba solo con lo que ves en TU banco (no en la captura): banco, número de operación, monto y fecha. Banco + número de operación no se pueden usar dos veces. Si llegó menos que el precio del plan, no se puede activar: recházalo.
+- Para probar el cobro: paga el precio completo del plan (por ejemplo 40 Bs) a tu propio QR y apruébalo. Nunca pruebes con 1 Bs: el sistema no lo deja activar.
+- «Revertir» (devolución o depósito que no llegó) deja la cuenta como estaba y anula la comisión si no la pagaste. La devolución de dinero la haces tú desde tu banco.
+
+## Presupuesto de IA
+El panel muestra lo gastado hoy, lo gastado en total y lo que queda (calculado con los precios públicos). Cada cotización en curso
+reserva US$ 0,10; si una se corta sin saber cuánto costó, se deja reservada (no se cuenta como 0). Cada tanto, copia el gasto
+total que dice console.anthropic.com en «Igualar con la consola». Los gratis tienen su propio cupo (60 % del día); los pagados
+tienen prioridad, pero si se acaba el tope del día o el saldo, también se pausan hasta el día siguiente o hasta que recargues.
 
 ## Base de datos
 Los cambios de la base son migraciones numeradas en `functions/api/[[path]].js` (`MIGRACIONES`): solo agregan columnas, tablas e índices, nunca borran.
 Antes de publicar en vivo: respaldo con `npx wrangler d1 export cuantito --remote --output respaldo.sql`.
 Volver atrás: publicar el commit anterior. Las columnas nuevas quedan en la base y el código anterior las ignora.
-Si una migración falla, el panel del dueño lo muestra en rojo.
+**No vuelvas a activar cobros ni la IA en una versión anterior a esta**: las anteriores no tienen las protecciones de pagos y presupuesto.
+Si una migración falla (por ejemplo, por datos repetidos), Cuantito entra en mantenimiento: se puede entrar y ver todo, pero no
+crear cuentas, cotizar ni recibir pagos. Nada se borra. El panel dice qué está repetido; resuélvelo (rechaza el pago que sobra o
+«Quitar correo» en la cuenta que no corresponde) y toca «Reintentar».

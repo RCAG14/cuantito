@@ -45,9 +45,18 @@
     await api("/config").then((c) => { CONF = c; }).catch(() => {});
     try { const r = await api("/me"); ME = r.me; ME.pend = r.pagoPendiente; } catch (e) { ME = null; }
     $("#cargando").hidden = true;
-    if (/[?&]dueno\b/.test(location.search)) $("#rCodL").hidden = false;
+    if (/[?&]dueno\b/.test(location.search)) { $("#rCodL").hidden = false; $("#fDueno").hidden = false; }
     if (!ME) { verAuth(); return; }
+    // al entrar con otra cuenta, los datos del negocio de la cuenta anterior que quedaron en este aparato se borran
+    try { const ant = localStorage.getItem("cq.uid"); if (ant && ant !== ME.cuenta && ant !== ME.wa) borrarNegocioLocal(); } catch (e) {}
+    const volver = new URLSearchParams(location.search).get("volver");
+    if (volver === "negocio" && sessionStorage.getItem("cq.volver")) { sessionStorage.removeItem("cq.volver"); location.href = "/negocio"; return; }
     verCot();
+    recuperarPendiente();
+  }
+  // Datos del inventario (/negocio) guardados en este aparato: se borran al salir o al cambiar de cuenta.
+  function borrarNegocioLocal() {
+    try { Object.keys(localStorage).filter((k) => k.startsWith("altoque.v2.") || ["cq.uid", "cq.v", "cq.home"].includes(k) || k.startsWith("cq.respaldo")).forEach((k) => localStorage.removeItem(k)); } catch (e) {}
   }
 
   /* ---------- entrar / crear cuenta ---------- */
@@ -57,32 +66,52 @@
   }
   let tipoSel = null, tsId = null;
   // Verificación anti-robots (Cloudflare Turnstile): solo aparece si el dueño la activó.
-  function ponerTurnstile() {
+  // Si /config no cargó, se vuelve a pedir; si el desafío falla o vence, se avisa y se puede reintentar.
+  async function ponerTurnstile() {
+    if (!CONF.planes) await api("/config").then((c) => { CONF = c; }).catch(() => {});
     if (!CONF.turnstile || tsId != null || !$("#rTs")) return;
-    const pintar = () => { try { tsId = window.turnstile.render("#rTs", { sitekey: CONF.turnstile, language: "es" }); } catch (e) {} };
+    const aviso = (t) => { $("#rErr").textContent = t; };
+    const pintar = () => {
+      try {
+        tsId = window.turnstile.render("#rTs", { sitekey: CONF.turnstile, language: "es", action: "signup",
+          "error-callback": () => { aviso("No se pudo cargar la verificación «No soy un robot». Revisa tu conexión y toca «Crear mi cuenta» otra vez."); try { window.turnstile.reset(tsId); } catch (e) {} },
+          "expired-callback": () => { aviso("La verificación venció: márcala otra vez."); try { window.turnstile.reset(tsId); } catch (e) {} } });
+      } catch (e) { aviso("No se pudo cargar la verificación. Recarga la página."); }
+    };
     if (window.turnstile) { pintar(); return; }
-    const sc = document.createElement("script"); sc.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"; sc.async = true; sc.onload = pintar; document.head.append(sc);
+    const sc = document.createElement("script"); sc.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"; sc.async = true; sc.onload = pintar;
+    sc.onerror = () => aviso("No se pudo cargar la verificación «No soy un robot». Revisa tu conexión y recarga la página."); document.head.append(sc);
   }
   function verAuth() {
     $("#vAuth").hidden = false; $("#vCot").hidden = true; $("#cupo").hidden = true; $("#btnCuenta").hidden = true;
     $("#tipos").replaceChildren(...TIPOS.map((x) => h("button", { class: "tipo", type: "button", onclick: () => { tipoSel = x; $("#fCrear1").hidden = true; $("#fCrear2").hidden = false; $("#paso2").textContent = "Paso 2 de 2 · " + x.t; ponerTurnstile(); $("#rNomL").textContent = x.k === "personal" ? "Tu nombre" : "Nombre de tu negocio"; $("#rNom").focus(); } }, h("b", { text: x.t }), h("span", { text: x.d }), h("em", { text: x.p }))));
-    $("#rRef").value = LS.get("ref", "") || (localStorage.getItem("cq.ref") || "").replace(/"/g, "");
+    const q = new URLSearchParams(location.search), refUrl = (q.get("ref") || "").replace(/[^\w-]/g, "").slice(0, 20);
+    if (refUrl) try { localStorage.setItem("cq.ref", refUrl.toUpperCase()); } catch (e) {}
+    $("#rRef").value = refUrl.toUpperCase() || (localStorage.getItem("cq.ref") || "").replace(/"/g, "");
+    if (q.get("volver") === "negocio") try { sessionStorage.setItem("cq.volver", "1"); } catch (e) {}
     tab(location.hash === "#crear" ? "c" : "e");
+    const pre = TIPOS.find((x) => x.k === q.get("tipo"));
+    if (pre && location.hash === "#crear") [...$("#tipos").children][TIPOS.indexOf(pre)].click();
   }
   $("#tEntrar").addEventListener("click", () => tab("e"));
   $("#tCrear").addEventListener("click", () => tab("c"));
   $("#rVolver").addEventListener("click", () => { $("#fCrear2").hidden = true; $("#fCrear1").hidden = false; });
   $("#fEntrar").addEventListener("submit", async (ev) => {
     ev.preventDefault(); const b = ev.submitter || ev.target.querySelector("button"); $("#lErr").textContent = ""; b.disabled = true;
-    try { await api("/login", { method: "POST", body: JSON.stringify({ wa: $("#lWa").value, pass: $("#lPass").value }) }); location.hash = ""; await arrancar(); }
-    catch (e) { $("#lErr").textContent = e.message; } finally { b.disabled = false; }
+    try { await api("/login", { method: "POST", body: JSON.stringify({ wa: $("#lWa").value, pass: $("#lPass").value, totp: $("#lTotp").value || undefined }) }); $("#lTotp").value = ""; $("#lTotpL").hidden = true; location.hash = ""; await arrancar(); }
+    catch (e) { $("#lErr").textContent = e.message; if (e.codigo === "totp") { $("#lTotpL").hidden = false; $("#lTotp").focus(); } } finally { b.disabled = false; }
+  });
+  $("#fDueno").addEventListener("submit", async (ev) => {
+    ev.preventDefault(); const b = ev.target.querySelector("button"); $("#dErr").textContent = ""; b.disabled = true;
+    try { await api("/dueno/activar", { method: "POST", body: JSON.stringify({ wa: $("#dWa").value, codigo: $("#dCod").value, pass: $("#dPass").value }) }); location.href = "/admin"; }
+    catch (e) { $("#dErr").textContent = e.message; } finally { b.disabled = false; }
   });
   $("#fCrear2").addEventListener("submit", async (ev) => {
     ev.preventDefault(); const b = ev.target.querySelector("button[type=submit]"); $("#rErr").textContent = ""; b.disabled = true;
     const ts = window.turnstile && tsId != null ? window.turnstile.getResponse(tsId) : undefined;
     if (CONF.turnstile && !ts) { $("#rErr").textContent = "Marca la casilla «No soy un robot»."; b.disabled = false; return; }
     try { await api("/signup", { method: "POST", body: JSON.stringify({ tipo: tipoSel.k, negocio: $("#rNom").value, email: $("#rMail").value, wa: $("#rWa").value, pass: $("#rPass").value, ref: $("#rRef").value, codigo: ($("#rCod") || {}).value || undefined, turnstile: ts }) }); location.hash = ""; await arrancar(); toast("¡Listo! Tienes 3 cotizaciones gratis esta semana."); }
-    catch (e) { $("#rErr").textContent = e.message; if (window.turnstile && tsId != null) window.turnstile.reset(tsId); } finally { b.disabled = false; }
+    catch (e) { $("#rErr").textContent = e.message; if (window.turnstile && tsId != null) window.turnstile.reset(tsId); else if (e.codigo === "turnstile") { CONF = {}; ponerTurnstile(); } } finally { b.disabled = false; }
   });
 
   /* ---------- cupo ---------- */
@@ -122,12 +151,22 @@
 
   // El avance se muestra por tiempo (no son pasos confirmados por el servidor), por eso los textos son generales.
   const PASOS = ["Revisando la foto…", "Buscando precios…", "Comparando…", "Casi listo…"];
-  let ctl = null, timer = null, cancelado = false;
-  $("#btnCancel").addEventListener("click", () => { if (ctl) { cancelado = true; ctl.abort(); } });
-  $("#btnCot").addEventListener("click", cotizar);
+  let ctl = null, timer = null, cancelado = false, ocupado = false, ultimo = null;
+  $("#btnCancel").addEventListener("click", cancelar);
+  $("#btnCot").addEventListener("click", () => { if (!ocupado) cotizar(); });
   const nuevoId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12));
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
-  // Si se cortó la conexión, se pregunta al servidor cómo quedó esa misma cotización (sin cobrarla de nuevo).
+  // La cotización en curso se anota en este aparato ANTES de mandarla: si se recarga la página o se corta la señal, se recupera.
+  const pendiente = { get: () => LS.get("pend", null), set: (v) => LS.set("pend", v), quitar: () => { try { localStorage.removeItem(clave("pend")); } catch (e) {} } };
+  PROPIAS.push("pend");
+  function ocupar(si) { ocupado = si; $("#btnCot").disabled = si; }
+  function verProgreso() {
+    $("#formCot").hidden = true; $("#res").hidden = true; $("#prog").hidden = false; $("#histBox").hidden = true;
+    const t0 = Date.now(); let i = 0; $("#progT").textContent = PASOS[0]; $("#progS").textContent = "0 s";
+    clearInterval(timer); timer = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); $("#progS").textContent = s + " s"; if (s % 6 === 0) $("#progT").textContent = PASOS[Math.min(++i, PASOS.length - 1)]; }, 1000);
+  }
+  function ocultarProgreso() { clearInterval(timer); $("#prog").hidden = true; $("#formCot").hidden = false; $("#histBox").hidden = !LS.get("hist", []).length; }
+  // Pregunta al servidor cómo quedó una cotización (sin cobrarla de nuevo).
   async function recuperar(id, veces = 8) {
     for (let i = 0; i < veces; i++) {
       await espera(i ? 4000 : 1500);
@@ -135,49 +174,84 @@
     }
     return null;
   }
+  // Guarda el resultado en el historial UNA sola vez (aunque llegue por la respuesta y por la recuperación).
+  async function listo(d, extra) {
+    pendiente.quitar();
+    const r = JSON.parse(d.text);
+    if (d.noCotizable) { mostrarNoCot(r); refrescarMe(); return; }
+    const hist = LS.get("hist", []), ya = hist.find((x) => x.id === d.id);
+    if (ya) { mostrarRes(ya); refrescarMe(); return; }
+    const fotos = extra && extra.fotos || [];
+    const item = { id: d.id || String(Date.now()), t: Date.now(), r, estado: extra ? extra.estado : "sellado", det: extra ? extra.det : [], piden: extra ? extra.piden : 0, thumb: fotos[0] ? await miniatura(fotos[0]) : "", foto: fotos[0] ? await miniatura(fotos[0], 420) : "" };
+    hist.unshift(item); LS.set("hist", hist.slice(0, 30));
+    mostrarRes(item); refrescarMe(); // el cupo lo dice el servidor (no se resta aquí)
+  }
   async function cotizar() {
     $("#cErr").textContent = "";
     const nota = $("#inNota").value.trim();
     if (!S.fotos.length && !nota) { $("#cErr").textContent = "Saca una foto o escribe la marca y el modelo."; return; }
     if (ME.usadas >= ME.limite) { sinCupo(); return; }
-    ctl = new AbortController(); cancelado = false;
-    const reqId = nuevoId();
-    $("#formCot").hidden = true; $("#res").hidden = true; $("#prog").hidden = false; $("#histBox").hidden = true;
-    const t0 = Date.now(); let i = 0; $("#progT").textContent = PASOS[0];
-    timer = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); $("#progS").textContent = s + " s"; if (s % 6 === 0) $("#progT").textContent = PASOS[Math.min(++i, PASOS.length - 1)]; }, 1000);
     const aj = LS.get("ajustes", {});
-    const fotosUsadas = S.fotos.slice();
-    const listo = async (d) => {
-      const r = JSON.parse(d.text);
-      if (d.noCotizable) { mostrarNoCot(r); refrescarMe(); return; }
-      ME.usadas++; pintarCupo();
-      const item = { id: d.id || String(Date.now()), t: Date.now(), r, estado: S.estado, det: [...S.det], piden: Number($("#inPiden").value.replace(",", ".")) || 0, thumb: fotosUsadas[0] ? await miniatura(fotosUsadas[0]) : "", foto: fotosUsadas[0] ? await miniatura(fotosUsadas[0], 420) : "" };
-      const hist = LS.get("hist", []); hist.unshift(item); LS.set("hist", hist.slice(0, 30));
-      mostrarRes(item); refrescarMe();
-    };
+    const cuerpo = { images: S.fotos.slice(), params: { estado: S.estado, detalles: [...S.det], notas: nota, vistos: ($("#inVistos").value.match(/\d+(?:[.,]\d+)?/g) || []).map((x) => Number(x.replace(",", "."))), ciudad: aj.ciudad || "La Paz", tc: aj.tc || 12.5 } };
+    const firma = JSON.stringify(cuerpo);
+    // si es exactamente lo mismo que no se pudo confirmar antes (se cortó la señal), se reintenta con el MISMO número: nunca cobra dos veces
+    const reqId = ultimo && ultimo.firma === firma ? ultimo.id : nuevoId();
+    ultimo = { id: reqId, firma };
+    const extra = { fotos: S.fotos.slice(), estado: S.estado, det: [...S.det], piden: Number($("#inPiden").value.replace(",", ".")) || 0 };
+    pendiente.set({ id: reqId, t: Date.now(), estado: extra.estado, det: extra.det, piden: extra.piden });
+    ocupar(true); ctl = new AbortController(); cancelado = false; verProgreso();
     try {
-      const d = await api("/cotizar", { method: "POST", signal: ctl.signal, body: JSON.stringify({ request_id: reqId, images: S.fotos, params: { estado: S.estado, detalles: [...S.det], notas: nota, vistos: ($("#inVistos").value.match(/\d+(?:[.,]\d+)?/g) || []).map((x) => Number(x.replace(",", "."))), ciudad: aj.ciudad || "La Paz", tc: aj.tc || 12.5 } }) });
-      await listo(d);
+      const d = await api("/cotizar", { method: "POST", signal: ctl.signal, body: JSON.stringify({ request_id: reqId, ...cuerpo }) });
+      ultimo = null; ocultarProgreso(); await listo(d, extra);
     } catch (e) {
-      $("#formCot").hidden = false; $("#histBox").hidden = !LS.get("hist", []).length;
-      if (e.name === "AbortError" && cancelado) {
-        // No se promete nada: se pregunta al servidor qué pasó y se muestra el cupo real.
-        toast("Cancelaste la espera. Revisando con el servidor si se llegó a contar…", 4000);
-        const est = await recuperar(reqId, 3);
-        if (est && est.estado === "completada" && est.resultado && est.resultado.text) { toast("La cotización ya estaba lista: aquí está.", 4000); await listo(est.resultado); }
-        else toast(`Cancelada. Te quedan ${Math.max(0, ME.limite - ME.usadas)} de ${ME.limite} cotizaciones.`, 4500);
-      } else if (e.status === 429) sinCupo(e.message, e.codigo);
+      ocultarProgreso();
+      if (cancelado) return; // cancelar() ya se encargó
+      if (e.status === 409 && e.codigo === "procesando") { $("#cErr").textContent = "Esa cotización todavía se está haciendo. Revisando…"; return seguir(reqId, extra); }
+      if (e.status) { pendiente.quitar(); if (e.codigo !== "guardar" && e.codigo !== "reserva") ultimo = null; }
+      if (e.status === 429) sinCupo(e.message, e.codigo);
       else if (e.status === 401) { verAuth(); toast("Tu sesión terminó. Entra de nuevo."); }
       else if (e.status === 503 && e.codigo === "ia_apagada") porWhatsApp(nota);
-      else if (!e.status || e.name === "AbortError") { // se cortó la conexión: la cotización pudo terminar igual
-        $("#cErr").textContent = "Se cortó la conexión. Revisando si la cotización terminó…";
-        const est = await recuperar(reqId);
-        if (est && est.estado === "completada" && est.resultado && est.resultado.text) { $("#cErr").textContent = ""; await listo(est.resultado); }
-        else if (est && est.estado === "completada" && est.resultado) $("#cErr").textContent = est.resultado.error || "No se pudo cotizar.";
-        else $("#cErr").textContent = `No pude confirmar la cotización. Te quedan ${Math.max(0, ME.limite - ME.usadas)} de ${ME.limite}. Intenta de nuevo cuando tengas señal.`;
-      }
+      else if (e.status === 403 && e.codigo === "aprobacion") sinCupo(e.message, e.codigo);
+      else if (!e.status || e.name === "AbortError") await seguir(reqId, extra); // se cortó la conexión: la cotización pudo terminar igual
       else $("#cErr").textContent = e.message;
-    } finally { clearInterval(timer); $("#prog").hidden = true; ctl = null; }
+    } finally { ctl = null; ocupar(false); }
+  }
+  // Sin señal: se pregunta al servidor si esa misma cotización terminó.
+  async function seguir(reqId, extra) {
+    ocupar(true);
+    $("#cErr").textContent = "Se cortó la conexión. Revisando si la cotización terminó…";
+    try {
+      const est = await recuperar(reqId);
+      if (est && est.estado === "completada" && est.resultado && est.resultado.text) { $("#cErr").textContent = ""; await listo(est.resultado, extra); return; }
+      if (est && ["fallida", "cancelada", "abandonada"].includes(est.estado)) { pendiente.quitar(); $("#cErr").textContent = (est.resultado && est.resultado.error) || `No se pudo cotizar. No se te descontó nada. Te quedan ${Math.max(0, ME.limite - ME.usadas)} de ${ME.limite}.`; return; }
+      $("#cErr").textContent = `No pude confirmar la cotización. Te quedan ${Math.max(0, ME.limite - ME.usadas)} de ${ME.limite}. Toca «Cotizar» cuando tengas señal: si es la misma foto, no se cobra dos veces.`;
+    } finally { ocupar(false); }
+  }
+  // Cancelar de verdad: el servidor la marca cancelada y devuelve el cupo (si ya estaba lista, se muestra).
+  async function cancelar() {
+    const pd = pendiente.get(); if (!ctl && !pd) return;
+    cancelado = true; $("#btnCancel").disabled = true;
+    let r = null;
+    try { if (pd) r = await api("/cotizar/cancelar", { method: "POST", body: JSON.stringify({ id: pd.id }) }); } catch (e) {}
+    if (ctl) ctl.abort();
+    ocultarProgreso(); $("#btnCancel").disabled = false; ultimo = null;
+    if (r && r.me) { ME = Object.assign(ME, r.me); pintarCupo(); }
+    if (r && r.estado === "completada" && r.resultado && r.resultado.text) { toast("La cotización ya estaba lista: aquí está.", 4000); await listo(r.resultado, pd); return; }
+    pendiente.quitar();
+    toast(r ? `Cancelada. No se te descontó. Te quedan ${Math.max(0, ME.limite - ME.usadas)} de ${ME.limite} cotizaciones.` : "Dejé de esperar, pero no pude avisar al servidor (sin señal). Si la cotización termina, la verás al volver a abrir Cuantito.", 5000);
+  }
+  // Al abrir la app: si quedó una cotización sin terminar (se recargó la página o se cerró), se recupera.
+  async function recuperarPendiente() {
+    const pd = pendiente.get();
+    if (!pd || !pd.id) return;
+    if (Date.now() - pd.t > 30 * 6e4) { pendiente.quitar(); return; }
+    ocupar(true); verProgreso(); $("#progT").textContent = "Recuperando tu última cotización…";
+    try {
+      const est = await recuperar(pd.id, 60);
+      ocultarProgreso();
+      if (est && est.estado === "completada" && est.resultado && est.resultado.text) { toast("Recuperé tu última cotización.", 4000); await listo(est.resultado, pd); }
+      else if (est && est.estado !== "procesando") { pendiente.quitar(); if (est.estado !== "desconocida") toast("Tu última cotización no se completó. No se te descontó.", 5000); }
+    } finally { ocupar(false); }
   }
   // El cupo siempre se actualiza con lo que dice el servidor.
   async function refrescarMe() { try { const r = await api("/me"); ME = r.me; ME.pend = r.pagoPendiente; pintarCupo(); } catch (e) {} }
@@ -316,6 +390,7 @@
 
   /* ---------- planes, pago y cuenta ---------- */
   function sinCupo(msg, codigo) {
+    if (codigo === "aprobacion") { hoja(h("h2", { id: "ovT", text: "Tu cuenta está en revisión" }), h("p", { text: msg })); return; }
     if (codigo && codigo !== "sin_cupo") { hoja(h("h2", { id: "ovT", text: "Espera un momento" }), h("p", { text: msg || "Intenta de nuevo en unos minutos." })); return; }
     hoja(h("h2", { id: "ovT", text: "Se acabaron tus cotizaciones" }), h("p", { text: msg || (ME.periodo === "semana" ? "Tus 3 cotizaciones gratis se renuevan el lunes." : "Llegaste al límite de tu plan.") }), h("button", { class: "btn btn-primary", type: "button", onclick: planes }, "Ver planes"));
   }
@@ -359,20 +434,23 @@
       ["emp", "neg"].includes(ME.plan) || ME.admin ? h("a", { class: "btn btn-ghost", href: "/negocio#inventario" }, "Inventario, catálogo y live") : null,
       h("button", { class: "btn btn-ghost", type: "button", onclick: ajustes }, "Ajustes (ciudad y dólar)"),
       ME.admin ? h("a", { class: "btn btn-ghost", href: "/admin" }, "Panel del dueño") : null,
-      /[?&]dueno\b/.test(location.search) && !ME.admin ? h("button", { class: "btn btn-ghost", type: "button", onclick: activarDueno }, "Activar cuenta de dueño") : null,
+      h("button", { class: "btn btn-ghost", type: "button", onclick: cambiarClave }, "Cambiar mi contraseña"),
       h("button", { class: "btn btn-ghost", type: "button", onclick: () => salir(false) }, "Salir de mi cuenta"),
       h("button", { class: "lnk small", type: "button", onclick: () => salir(true) }, "Salir en todos mis aparatos"));
   });
   // Al salir se limpia la pantalla aunque no haya señal; si el servidor no respondió, se avisa con honestidad.
   async function salir(todas) {
     let ok = true; await api("/logout", { method: "POST", body: JSON.stringify({ todas }) }).catch(() => { ok = false; });
-    ME = null; limpiarPantalla(); cerrarHoja(); verAuth();
+    ME = null; borrarNegocioLocal(); limpiarPantalla(); cerrarHoja(); verAuth();
     if (!ok) toast("Saliste en este aparato. No pude avisar al servidor: vuelve a tocar «Salir» cuando tengas señal.", 6000);
   }
-  function activarDueno() {
-    const cod = h("input", { type: "password", autocomplete: "off", maxlength: "200" }), e = h("p", { class: "err" });
-    hoja(h("h2", { id: "ovT", text: "Activar cuenta de dueño" }), h("label", { class: "lbl", style: "margin:0" }, "Código de dueño", cod), e,
-      h("button", { class: "btn btn-primary", type: "button", onclick: async () => { try { await api("/dueno/activar", { method: "POST", body: JSON.stringify({ codigo: cod.value }) }); location.href = "/admin"; } catch (er) { e.textContent = er.message; } } }, "Activar"));
+  // Cambiar la contraseña: se cierran las sesiones en los demás aparatos (y el lector del live).
+  function cambiarClave() {
+    const act = h("input", { type: "password", autocomplete: "current-password", maxlength: "128" }), nue = h("input", { type: "password", autocomplete: "new-password", maxlength: "128", minlength: ME.admin ? "12" : "8" });
+    const tot = h("input", { inputmode: "numeric", autocomplete: "one-time-code", maxlength: "12" }), totL = h("label", { class: "lbl", hidden: true }, "Código de tu app de autenticación", tot), e = h("p", { class: "err" });
+    hoja(h("h2", { id: "ovT", text: "Cambiar mi contraseña" }), h("label", { class: "lbl", style: "margin:0" }, "Contraseña actual", act), h("label", { class: "lbl" }, `Contraseña nueva (mínimo ${ME.admin ? 12 : 8})`, nue), totL, e,
+      h("p", { class: "mut small", text: "Al cambiarla se cierra tu sesión en los demás aparatos." }),
+      h("button", { class: "btn btn-primary", type: "button", onclick: async () => { e.textContent = ""; try { await api("/cuenta/clave", { method: "POST", body: JSON.stringify({ actual: act.value, nueva: nue.value, totp: tot.value || undefined }) }); cerrarHoja(); toast("Listo: contraseña cambiada. Se cerró tu sesión en los demás aparatos.", 5000); } catch (er) { e.textContent = er.message; if (er.codigo === "totp") totL.hidden = false; } } }, "Guardar contraseña nueva"));
   }
 
   // Efecto gota al tocar botones y opciones

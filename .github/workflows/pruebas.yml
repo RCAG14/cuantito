@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       - name: El sitio publicado coincide con las fuentes
         run: |
           python3 tools/build.py
@@ -25,3 +25,18 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Pruebas de la API y del navegador
         run: bash tests/correr.sh
+  ensayo-migracion:
+    # la versión publicada hoy crea datos (con repetidos), la nueva se detiene sin borrar nada, se resuelve y migra,
+    # y se vuelve a la anterior sobre la base migrada (ver tests/ensayo-migracion.sh)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - name: Ensayo de migración y vuelta atrás
+        run: bash tests/ensayo-migracion.sh

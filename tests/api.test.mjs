@@ -2,59 +2,11 @@
 // Se corren con: bash tests/correr.sh   (nunca usan la IA real ni la base de producción)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 
-const BASE = process.env.BASE || "http://127.0.0.1:8788";
-const B = BASE + "/api";
-const PERSIST = process.env.PERSIST;
-const CODIGO = "codigo-de-prueba-local-123";
-const uniq = () => Math.random().toString(36).slice(2, 9);
-let telN = 70000000 + Math.floor(Math.random() * 900000);
-const tel = () => String(telN++);
-const JPG = "data:image/jpeg;base64," + Buffer.concat([Buffer.from("ffd8ffe000104a464946", "hex"), Buffer.alloc(54, 7)]).toString("base64");
-const PNG_BYTES = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(40, 1)]);
-
-// Cliente con su propia cookie y su propia IP simulada
-let ipN = 0;
-function cli(ip = "10.1." + Math.floor(++ipN / 250) + "." + (ipN % 250)) {
-  let ck = "";
-  return async (path, o = {}) => {
-    const h = { "cf-connecting-ip": ip, origin: o.origin === undefined ? BASE : o.origin, ...(o.h || {}) };
-    if (o.origin === null) delete h.origin;
-    let body = o.raw;
-    if (o.b !== undefined) { h["content-type"] = "application/json"; body = JSON.stringify(o.b); }
-    if (ck) h.cookie = ck;
-    const r = await fetch(B + path, { method: o.m || "GET", headers: h, body });
-    const sc = r.headers.get("set-cookie"); if (sc) ck = sc.split(";")[0];
-    let j; try { j = await r.json(); } catch (e) { j = {}; }
-    return { s: r.status, j };
-  };
-}
-function sql(q) { // ejecuta SQL en la base LOCAL de pruebas (para simular el paso del tiempo)
-  if (!PERSIST) throw new Error("Falta PERSIST");
-  return execFileSync("npx", ["wrangler", "d1", "execute", "cuantito", "--local", "--persist-to", PERSIST, "--command", q, "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-}
-async function cuenta(tipo = "personal", extra = {}) {
-  const c = cli(), wa = extra.wa || tel();
-  const r = await c("/signup", { m: "POST", b: { tipo, negocio: "Prueba " + uniq(), email: uniq() + "@gmail.com", wa, pass: "clave-segura-123", ...extra } });
-  assert.equal(r.s, 200, "alta: " + JSON.stringify(r.j));
-  return { c, me: r.j.me, wa };
-}
-let duenoC = null;
-async function dueno() {
-  if (duenoC) return duenoC;
-  const c = cli("10.9.9.9");
-  let r = await c("/signup", { m: "POST", b: { tipo: "negocio", negocio: "Dueño", email: "dueno" + uniq() + "@gmail.com", wa: "64047012", pass: "clave-del-dueno-1", codigo: CODIGO } });
-  if (r.s !== 200) r = await c("/login", { m: "POST", b: { wa: "64047012", pass: "clave-del-dueno-1" } });
-  assert.equal(r.s, 200, "dueño: " + JSON.stringify(r.j));
-  assert.equal(r.j.me.admin, true);
-  duenoC = c; return c;
-}
-async function darPlan(id, plan, dias = 30) { const d = await dueno(); const r = await d("/admin/usuario", { m: "POST", b: { id, plan, dias } }); assert.equal(r.s, 200, JSON.stringify(r.j)); }
-async function pagar(c, plan) {
-  const fd = new FormData(); fd.append("plan", plan); fd.append("foto", new Blob([PNG_BYTES], { type: "image/png" }), "c.png");
-  return c("/pago", { m: "POST", raw: fd });
-}
+import { CODIGO, CLAVE_DUENO, uniq, tel, JPG, servidor } from "./ayuda.mjs";
+const { B, cli, sql: sqlR, cuenta, dueno, darPlan, pagar, aprobar } = servidor(process.env.BASE || "http://127.0.0.1:8788", process.env.PERSIST);
+const sql = (q) => JSON.stringify([{ results: sqlR(q) }]);
+void CLAVE_DUENO;
 
 /* ---------- P0-03: CSRF y tamaños ---------- */
 test("CSRF: sin Origin ni Sec-Fetch-Site se rechaza; Origin ajeno se rechaza", async () => {
@@ -93,7 +45,7 @@ test("Dueño legítimo con código obtiene el rol; no puede existir un segundo d
   assert.notEqual(r.s, 200);
   const o = await cuenta("personal", { codigo: CODIGO });
   assert.equal(o.me.admin, false, "código correcto con otro número no da el rol");
-  assert.equal((await o.c("/dueno/activar", { m: "POST", b: { codigo: CODIGO } })).s, 403);
+  assert.equal((await o.c("/dueno/activar", { m: "POST", b: { codigo: CODIGO, wa: o.wa, pass: "otra-clave-larga-123" } })).s, 403);
 });
 test("Cuenta normal recibe 403 en todas las rutas del dueño", async () => {
   const { c } = await cuenta();
@@ -147,10 +99,11 @@ test("Aprobar: pide referencia, rechaza acción desconocida y dos aprobaciones s
   await d("/admin/afiliado", { m: "POST", b: { codigo: af, nombre: "Paquetería", wa: "79999999" } });
   const { c, me } = await cuenta("personal", { ref: af });
   const p = (await pagar(c, "pro")).j.id;
-  assert.equal((await d("/admin/pago", { m: "POST", b: { id: p, accion: "aprobar" } })).s, 400, "sin referencia");
+  assert.equal((await d("/admin/pago", { m: "POST", b: { id: p, accion: "aprobar" } })).s, 400, "sin banco ni referencia");
+  assert.equal((await aprobar(d, p, { ref: "" })).s, 400, "sin referencia");
   assert.equal((await d("/admin/pago", { m: "POST", b: { id: p, accion: "borrar" } })).s, 400, "acción desconocida");
   const ref = "OP" + uniq().toUpperCase();
-  const rs = await Promise.all([1, 2, 3].map(() => d("/admin/pago", { m: "POST", b: { id: p, accion: "aprobar", ref } })));
+  const rs = await Promise.all([1, 2, 3].map(() => aprobar(d, p, { ref })));
   assert.equal(rs.filter((r) => r.s === 200).length, 1, rs.map((r) => r.s).join(","));
   const yo = (await c("/me")).j.me;
   assert.equal(yo.plan, "pro");
@@ -161,7 +114,7 @@ test("Aprobar: pide referencia, rechaza acción desconocida y dos aprobaciones s
   assert.equal(a.debe, 20, "una sola comisión de 20 Bs");
   // el mismo número de operación no sirve para otro pago
   const p2 = (await pagar(c, "pro")).j.id;
-  assert.equal((await d("/admin/pago", { m: "POST", b: { id: p2, accion: "aprobar", ref } })).s, 409);
+  assert.equal((await aprobar(d, p2, { ref })).s, 409);
   assert.equal((await d("/admin/pago", { m: "POST", b: { id: p2, accion: "rechazar", nota: "no llegó" } })).s, 200);
   assert.equal((await c("/me")).j.ultimoPago.estado, "rechazado");
   // marcar pagada solo hasta la hora del resumen
@@ -173,13 +126,13 @@ test("Renovar antes de tiempo suma 30 días pero no regala cupo nuevo", async ()
   const d = await dueno(); await d("/admin/confirmar", { m: "POST", b: { pass: "clave-del-dueno-1" } });
   const { c } = await cuenta();
   let p = (await pagar(c, "personal")).j.id;
-  assert.equal((await d("/admin/pago", { m: "POST", b: { id: p, accion: "aprobar", ref: "A" + uniq().toUpperCase() } })).s, 200);
+  assert.equal((await aprobar(d, p)).s, 200);
   const r1 = await c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: [], params: { notas: "taladro parkside" } } });
   assert.equal(r1.s, 200, JSON.stringify(r1.j));
   const antes = (await c("/me")).j.me;
   assert.equal(antes.usadas, 1);
   p = (await pagar(c, "personal")).j.id;
-  assert.equal((await d("/admin/pago", { m: "POST", b: { id: p, accion: "aprobar", ref: "B" + uniq().toUpperCase() } })).s, 200);
+  assert.equal((await aprobar(d, p)).s, 200);
   const despues = (await c("/me")).j.me;
   assert.equal(despues.usadas, 1, "el cupo usado se mantiene");
   assert.ok(despues.vence - antes.vence > 29 * 864e5, "se sumaron 30 días");
@@ -191,15 +144,15 @@ test("Renovar antes de tiempo suma 30 días pero no regala cupo nuevo", async ()
 /* ---------- P0-05: permisos de plan ---------- */
 test("Guardar en la nube (/state) es solo de Emprendedor y Negocio; leer siempre se puede", async () => {
   const { c, me } = await cuenta();
-  assert.equal((await c("/state", { m: "PUT", b: { v: Date.now(), base: 0, data: {} } })).s, 403);
+  assert.equal((await c("/state", { m: "PUT", b: { cuenta: me.cuenta, base: 0, data: {} } })).s, 403);
   assert.equal((await c("/state")).s, 200);
   await darPlan(me.cuenta, "emp");
-  const v1 = Date.now();
-  assert.equal((await c("/state", { m: "PUT", b: { v: v1, base: 0, data: { "altoque.v2.inv": "[]" } } })).s, 200);
+  const r1 = await c("/state", { m: "PUT", b: { cuenta: me.cuenta, base: 0, data: { "altoque.v2.inv": "[]" } } });
+  assert.equal(r1.s, 200); assert.equal(r1.j.v, 1, "la versión la pone el servidor");
   // otro aparato con una versión vieja no pisa los datos
-  const r = await c("/state", { m: "PUT", b: { v: v1 + 5, base: 0, data: {} } });
+  const r = await c("/state", { m: "PUT", b: { cuenta: me.cuenta, base: 0, data: {} } });
   assert.equal(r.s, 409); assert.equal(r.j.codigo, "conflicto");
-  assert.equal((await c("/state", { m: "PUT", b: { v: v1 + 9, base: v1, data: { "altoque.v2.inv": "[1]" } } })).s, 200);
+  assert.equal((await c("/state", { m: "PUT", b: { cuenta: me.cuenta, base: 1, data: { "altoque.v2.inv": "[1]" } } })).s, 200);
 });
 test("Live: plan gratis 403; plan Negocio crea enlace y el código se guarda solo como huella", async () => {
   const { c, me } = await cuenta();
@@ -299,11 +252,11 @@ test("Reportar error de identificación llega al panel del dueño", async () => 
 });
 
 /* ---------- P0-08: presupuesto ---------- */
-test("Presupuesto: cerca del límite se pausan los gratis pero los pagados siguen", async () => {
+test("Presupuesto: el cupo de los gratis se llena y se pausan, pero los pagados siguen", async () => {
   const dia = new Date(Date.now() - 4 * 36e5).toISOString().slice(0, 10);
   const g = await cuenta(), p = await cuenta();
   await darPlan(p.me.cuenta, "personal");
-  sql(`INSERT INTO gasto (k, usd) VALUES ('d${dia}', 0.55) ON CONFLICT(k) DO UPDATE SET usd=0.55`);
+  sql(`INSERT INTO presup (k, micro) VALUES ('d${dia}', 550000), ('dg${dia}', 550000) ON CONFLICT(k) DO UPDATE SET micro=excluded.micro`);
   const rg = await g.c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: [], params: { notas: "taladro" } } });
   assert.equal(rg.s, 503); assert.equal(rg.j.codigo, "presupuesto");
   assert.equal((await g.c("/me")).j.me.usadas, 0, "al gratis no se le descontó");
@@ -311,10 +264,11 @@ test("Presupuesto: cerca del límite se pausan los gratis pero los pagados sigue
   assert.equal(rp.s, 200, JSON.stringify(rp.j));
   const d = await dueno(); const gs = (await d("/admin/resumen")).j.gasto;
   assert.ok(gs.hoy > 0.55 && gs.hoy < 0.63, "la reserva se ajustó al costo real: " + gs.hoy);
+  assert.ok(Math.abs(gs.hoyGratis - 0.55) < 0.001, "lo del pagado no se cuenta en el cupo de los gratis: " + gs.hoyGratis);
   assert.equal(gs.alerta, null);
-  sql(`UPDATE gasto SET usd=0.95 WHERE k='d${dia}'`);
+  sql(`UPDATE presup SET micro=950000 WHERE k='d${dia}'`);
   assert.equal((await d("/admin/resumen")).j.gasto.alerta, "rojo");
-  sql(`UPDATE gasto SET usd=0 WHERE k='d${dia}'`);
+  sql(`UPDATE presup SET micro=0 WHERE k IN ('d${dia}', 'dg${dia}')`);
 });
 test("Cupo atómico: 5 pedidos a la vez de un gratis, como máximo 3 pasan", async () => {
   const { c } = await cuenta();
