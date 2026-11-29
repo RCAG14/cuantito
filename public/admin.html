@@ -42,10 +42,13 @@ let D;
 async function cargar() {
   try { D = await api("/admin/resumen"); } catch (e) { $("#app").textContent = e.message === "Entra a tu cuenta." ? "Entra a la app con tu WhatsApp de dueño y vuelve aquí." : e.message; return; }
   const pend = D.pagos.filter((p) => p.estado === "pendiente");
-  const activos = D.usuarios.filter((u) => u.vence > Date.now() && u.plan !== "prueba").length;
+  const activos = D.usuarios.filter((u) => u.vence > Date.now() && u.plan !== "gratis").length;
   $("#app").innerHTML = `
   <div class="k"><div><span class="mut">Cuentas</span><b>${D.usuarios.length}</b></div><div><span class="mut">Pagando</span><b>${activos}</b></div>
   <div><span class="mut">Pagos por revisar</span><b>${pend.length}</b></div><div><span class="mut">Cobrado total</span><b>${D.ingresos} Bs</b></div></div>
+  <h2>Cotizaciones con IA (últimos 7 días)</h2>
+  <div class="k"><div><span class="mut">Hechas</span><b>${D.ia7.n}</b></div><div><span class="mut">Salieron bien</span><b>${D.ia7.ok}</b></div><div><span class="mut">Tardan</span><b>${Math.round(D.ia7.ms / 1000)} s</b></div><div><span class="mut">Búsquedas web</span><b>${D.ia7.busq}</b></div></div>
+  <p class="mut">Tokens usados: ${D.ia7.tin} de entrada y ${D.ia7.tout} de salida. El costo exacto lo ves en tu consola de Anthropic.</p>
   <h2>QR para cobrar</h2>
   <div class="c">${D.qr ? '<img src="/api/qr" alt="Tu QR">' : '<span class="mut">Todavía no subiste tu QR.</span>'}<div class="g"><input type="file" id="qr" accept="image/*"><div class="mut">Sube la foto del QR fijo de tu cuenta del banco. Es el que ven los clientes al pagar.</div></div><button onclick="subirQR()">Subir QR</button></div>
   <h2>Pagos por revisar</h2>
@@ -57,7 +60,7 @@ async function cargar() {
   <div class="tbl"><table><tr><th>Negocio</th><th>WhatsApp</th><th>Plan</th><th>Vence</th><th>Cotiz.</th><th>Paquetería</th><th></th></tr>
   ${D.usuarios.map((u) => `<tr><td>${esc(u.negocio)}</td><td><a href="https://wa.me/591${esc(u.wa)}" target="_blank" rel="noopener">${esc(u.wa)}</a></td><td>${esc(u.plan)}${u.plan_pedido ? ` <span class="pill pend">quiere ${esc(u.plan_pedido)}</span>` : ""}</td><td>${u.vence > Date.now() ? fecha(u.vence) : '<span class="pill">vencido</span>'}</td><td>${u.usadas}</td><td>${esc(u.ref || "")}</td><td><button class="s" onclick="dias('${esc(u.id)}')">+7 días</button></td></tr>`).join("")}</table></div>
   <h2>Paqueterías afiliadas</h2>
-  <p class="mut">Ganan ${50} Bs por cada cliente nuevo, solo cuando su primer pago está aprobado. Su link: <b>${location.origin}/?ref=CODIGO</b></p>
+  <p class="mut">Ganan una sola vez por cliente nuevo, cuando su primer pago está aprobado: Personal 10 Bs, Pro 20 Bs, Emprendedor 50 Bs, Negocio 80 Bs. Su link: <b>${location.origin}/?ref=CODIGO</b></p>
   <div class="row"><input id="afC" placeholder="Código (ej. ENVIOSLP)"><input id="afN" placeholder="Nombre"><input id="afW" placeholder="WhatsApp" inputmode="tel"><button onclick="afiliado()">Agregar</button></div>
   <div class="tbl" style="margin-top:8px"><table><tr><th>Código</th><th>Nombre</th><th>WhatsApp</th><th>Clientes</th><th>Le debes</th><th></th></tr>
   ${D.afiliados.map((a) => `<tr><td>${esc(a.codigo)}</td><td>${esc(a.nombre)}</td><td>${esc(a.wa)}</td><td>${a.referidos}</td><td>${a.debe} Bs</td><td>${a.debe ? `<button class="s" onclick="pagada('${esc(a.codigo)}')">Ya le pagué</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="6" class="mut">Todavía no hay paqueterías.</td></tr>'}</table></div>`;

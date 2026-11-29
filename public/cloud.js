@@ -22,7 +22,7 @@
       const conf = await confP; if (!conf.ia) return null;
       const fn = async (prompt, opts = {}) => {
         const images = opts.images ? await Promise.all(opts.images.map(aData)) : [];
-        return api("/ia", { method: "POST", body: JSON.stringify({ prompt, images, alta: opts.modelTier === "default" }), signal: opts.signal });
+        return api("/cotizar", { method: "POST", body: JSON.stringify({ images, params: opts.params || {} }), signal: opts.signal }); // la pregunta la arma el servidor
       };
       fn.limits = async () => ({ images: { maxCount: 5 } });
       return fn;
@@ -48,7 +48,7 @@
   function cuentaDesdeMe(me) {
     const prev = (() => { try { return JSON.parse(LS.getItem(PFX + "cuenta")); } catch (e) { return null; } })() || {};
     const d = new Date();
-    return { ...prev, negocio: me.negocio, wa: me.wa, plan: me.plan, desde: me.desde, usadas: Math.max(prev.usadas || 0, me.usadas || 0), mes: d.getFullYear() + "-" + (d.getMonth() + 1) };
+    return { ...prev, negocio: me.negocio, wa: me.wa, plan: ({ emp: "emp", neg: "neg" })[me.plan] || "cot", desde: me.desde, usadas: Math.max(prev.usadas || 0, me.usadas || 0), mes: d.getFullYear() + "-" + (d.getMonth() + 1) };
   }
 
   async function arrancar() {
@@ -144,9 +144,9 @@
 
   /* ---------- tipos de uso y planes ---------- */
   const TIPOS = [
-    { k: "personal", plan: "cot", t: "Uso personal", d: "Para saber si te están cobrando de más antes de comprar. Solo cotizar.", p: "50 Bs al mes" },
-    { k: "emprendimiento", plan: "emp", t: "Emprendimiento", d: "Vendes en lives, Marketplace o cajas: cotizar, inventario, catálogo y live.", p: "150 Bs al mes" },
-    { k: "negocio", plan: "neg", t: "Negocio", d: "Tienda con vendedores: todo lo anterior más equipo, ranking y reportes.", p: "Precio a medida" },
+    { k: "personal", plan: "personal", t: "Uso personal", d: "Para saber si te están cobrando de más antes de comprar. Foto, valor y fuentes.", p: "29 Bs al mes · 20 cotizaciones (Pro: 59 Bs · 60)" },
+    { k: "emprendimiento", plan: "emp", t: "Emprendimiento", d: "Vendes en lives, Marketplace o cajas: cotizar, inventario, catálogo y Excel.", p: "119 Bs al mes · 150 cotizaciones" },
+    { k: "negocio", plan: "neg", t: "Negocio", d: "Tienda con vendedores: todo lo anterior más equipo y reportes.", p: "249 Bs al mes · 300 cotizaciones" },
   ];
   const tipoDe = (plan) => TIPOS.find((x) => x.plan === plan);
   function tarjetasTipo(sel, alElegir, actual) {
@@ -160,7 +160,7 @@
   function abrirRegistro(pre = {}) {
     const ov = modal(el("h2", { text: "Crea tu cuenta" }), el("p", { text: "Paso 1 de 2 · ¿Para qué vas a usar Cuantito?" }),
       tarjetasTipo(pre.tipo, (x) => { ov.remove(); abrirDatos({ ...pre, tipo: x.k }); }),
-      el("p", { class: "cq-mut", text: "Cualquiera empieza con 3 días gratis y 50 cotizaciones. Después puedes cambiar de plan cuando quieras, sin perder nada." }),
+      el("p", { class: "cq-mut", text: "Todos empiezan gratis: 3 cotizaciones por semana, sin tarjeta. Cuando quieras, cambias de plan sin perder nada." }),
       el("button", { class: "cq-b sec", type: "button", onclick: () => { ov.remove(); abrirLogin(); } }, "Ya tengo cuenta"));
   }
   function abrirDatos(pre) {
@@ -169,7 +169,7 @@
     const n = el("input", { maxlength: "40", value: pre.negocio || "", autocomplete: T.k === "personal" ? "name" : "organization" });
     const m = el("input", { type: "email", inputmode: "email", maxlength: "254", value: pre.email || "", autocomplete: "email", placeholder: "tunombre@gmail.com" });
     const w = el("input", { inputmode: "tel", maxlength: "16", value: pre.wa || "", autocomplete: "tel", placeholder: "70000000" });
-    const p = el("input", { type: "password", minlength: "6", autocomplete: "new-password" });
+    const p = el("input", { type: "password", minlength: "8", autocomplete: "new-password" });
     const ref = el("input", { maxlength: "20", value: refGuardado, placeholder: "Opcional", autocapitalize: "characters" });
     const go = el("button", { class: "cq-b", type: "submit" }, "Crear mi cuenta");
     const ov = modal(el("h2", { text: "Tus datos" }), el("p", { text: `Paso 2 de 2 · ${T.t}` }),
@@ -178,18 +178,18 @@
         try { await api("/signup", { method: "POST", body: JSON.stringify({ tipo: T.k, negocio: n.value, email: m.value, wa: w.value, pass: p.value, ref: ref.value }) }); setItem.call(LS, "cq.uid", ""); setItem.call(LS, "cq.home", "1"); location.hash = ""; location.reload(); }
         catch (er) { e.textContent = er.message; go.disabled = false; go.textContent = "Crear mi cuenta"; }
       } }, el("label", { text: T.k === "personal" ? "Tu nombre" : "Nombre de tu negocio" }), n, el("label", { text: "Tu correo (Gmail)" }), m,
-        el("label", { text: "Tu WhatsApp" }), w, el("label", { text: "Crea una contraseña (mínimo 6)" }), p,
+        el("label", { text: "Tu WhatsApp" }), w, el("label", { text: "Crea una contraseña (mínimo 8)" }), p,
         el("label", { text: "Código de tu paquetería" }), ref, e, go),
       el("button", { class: "cq-b sec", type: "button", onclick: () => { ov.remove(); abrirRegistro(pre); } }, "Volver"));
   }
   function abrirPlanes() {
-    const me = C.me, actual = me.plan === "prueba" ? null : me.plan;
+    const me = C.me, actual = me.plan === "gratis" ? null : me.plan;
     const ov = modal(el("h2", { text: "Cambiar de plan" }),
-      el("p", { text: me.plan === "prueba" ? `Estás en la prueba gratis (${me.dias} día${me.dias === 1 ? "" : "s"}). Elige cómo seguir:` : `Tu plan ahora: ${me.planNombre}. Tus datos, inventario y ventas se quedan igual al cambiar.` }),
+      el("p", { text: me.plan === "gratis" ? `Estás en el plan Gratis (${me.usadas} de ${me.limite} esta semana). Elige cómo seguir:` : `Tu plan ahora: ${me.planNombre}. Tus datos, inventario y ventas se quedan igual al cambiar.` }),
       tarjetasTipo(me.tipo, async (x) => {
         ov.remove();
-        try { const r = await api("/perfil", { method: "POST", body: JSON.stringify({ tipo: me.plan === "prueba" ? x.k : undefined, pedido: x.plan }) }); C.me = r.me; } catch (e) {}
-        if (x.plan === "neg") { const conf = await confP; modal(el("h2", { text: "Plan Negocio" }), el("p", { text: "El precio depende de cuántos vendedores y sucursales tengas. Escríbenos y lo armamos contigo." }), el("a", { class: "cq-b", href: `https://wa.me/591${conf.wa}?text=${encodeURIComponent("Hola, quiero el plan Negocio de Cuantito para " + me.negocio)}`, target: "_blank", rel: "noopener", style: "text-align:center;text-decoration:none" }, "Escribir por WhatsApp")); return; }
+        try { const r = await api("/perfil", { method: "POST", body: JSON.stringify({ tipo: me.plan === "gratis" ? x.k : undefined, pedido: x.plan }) }); C.me = r.me; } catch (e) {}
+        if (x.plan === "neg") { const conf = await confP; modal(el("h2", { text: "Plan Negocio + Live" }), el("p", { text: "249 Bs al mes, 300 cotizaciones. Lo activamos contigo para configurar tu equipo y el lector del live." }), el("a", { class: "cq-b", href: `https://wa.me/591${conf.wa}?text=${encodeURIComponent("Hola, quiero el plan Negocio de Cuantito para " + me.negocio)}`, target: "_blank", rel: "noopener", style: "text-align:center;text-decoration:none" }, "Escribir por WhatsApp")); return; }
         abrirPago(x.plan);
       }, actual));
   }
@@ -220,7 +220,7 @@
     const conf = await confP, P = conf.planes || {};
     const pagables = Object.entries(P).filter(([, v]) => v.precio > 0);
     const sel = el("select", {}, pagables.map(([k, v]) => el("option", { value: k, text: `${v.n} · ${v.precio} Bs al mes` })));
-    sel.value = planIni && P[planIni] && P[planIni].precio ? planIni : (C.me && C.me.planPedido) || "cot";
+    sel.value = planIni && P[planIni] && P[planIni].precio ? planIni : (C.me && C.me.planPedido && P[C.me.planPedido] && P[C.me.planPedido].precio ? C.me.planPedido : "personal");
     const monto = el("p", { class: "cq-ok" }); const pint = () => { monto.textContent = `Paga ${P[sel.value].precio} Bs con el QR`; }; sel.addEventListener("change", pint); pint();
     const foto = el("input", { type: "file", accept: "image/*" });
     const e = el("p", { class: "cq-err" });
@@ -246,9 +246,9 @@
   function abrirCuenta() {
     const me = C.me;
     const hijos = [el("h2", { text: me.negocio }), el("p", { text: `WhatsApp ${me.wa}${me.email ? " · " + me.email : ""} · Plan ${me.planNombre}` }),
-      el("p", { text: me.activo ? `Activo por ${me.dias} día${me.dias === 1 ? "" : "s"} más · ${me.usadas} de ${me.limite} cotizaciones con IA` : "Tu plan venció" })];
-    hijos.push(el("button", { class: "cq-b", type: "button", onclick: (ev) => { ev.target.closest(".cq-ov").remove(); abrirPlanes(); } }, me.plan === "prueba" || !me.activo ? "Elegir plan y pagar" : "Cambiar de plan"));
-    if (me.plan !== "cot") hijos.push(el("button", { class: "cq-b sec", type: "button", onclick: (ev) => { ev.target.closest(".cq-ov").remove(); abrirLector(); } }, "Conectar lector del live"));
+      el("p", { text: (me.plan === "gratis" ? "Plan Gratis" : `Activo por ${me.dias} día${me.dias === 1 ? "" : "s"} más`) + ` · ${me.usadas} de ${me.limite} cotizaciones este${me.periodo === "semana" ? "a semana" : " periodo"}` + (me.vencido ? " · tu plan pagado venció" : "") })];
+    hijos.push(el("button", { class: "cq-b", type: "button", onclick: (ev) => { ev.target.closest(".cq-ov").remove(); abrirPlanes(); } }, me.plan === "gratis" ? "Elegir plan y pagar" : "Cambiar de plan"));
+    if (me.plan === "neg") hijos.push(el("button", { class: "cq-b sec", type: "button", onclick: (ev) => { ev.target.closest(".cq-ov").remove(); abrirLector(); } }, "Conectar lector del live"));
     hijos.push(el("button", { class: "cq-b sec", type: "button", onclick: instalar }, "Instalar en este celular"));
     if (me.admin) hijos.push(el("button", { class: "cq-b sec", type: "button", onclick: () => { location.href = "/admin"; } }, "Panel del dueño"));
     hijos.push(el("button", { class: "cq-b sec", type: "button", onclick: async () => { await api("/logout", { method: "POST" }).catch(() => {}); location.reload(); } }, "Salir de mi cuenta"));
@@ -280,10 +280,10 @@
       if (!C.listo) return;
       barra = el("div", { class: "cq-bar" }, el("span", { text: "¿Ya tienes cuenta?" }), el("button", { type: "button", onclick: () => abrirLogin() }, "Entrar"));
     } else {
-      let txt = me.plan === "prueba" ? `Prueba: ${me.dias} día${me.dias === 1 ? "" : "s"}` : me.activo ? `${me.planNombre} · ${me.dias} días` : "Plan vencido";
+      let txt = me.plan === "gratis" ? `Gratis: ${Math.max(0, me.limite - me.usadas)} de ${me.limite} esta semana` : `${me.planNombre} · ${me.dias} días`;
       if (C.pend) txt = "Pago en revisión";
       if (guardado === "error") txt = "Sin conexión, guardando luego";
-      const pagar = !C.pend && (me.plan === "prueba" || !me.activo || me.dias <= 3);
+      const pagar = !C.pend && (me.plan === "gratis" || me.dias <= 3);
       barra = el("div", { class: "cq-bar" }, el("span", { text: txt }),
         pagar ? el("button", { type: "button", onclick: () => abrirPlanes() }, "Pagar") : null,
         el("button", { class: "g", type: "button", onclick: abrirCuenta }, "Cuenta"));
@@ -303,16 +303,16 @@
   function cerrarInicio() { if (home) home.remove(); home = null; document.body.classList.remove("cq-en-home"); pintarBarra(); }
   function irA(v) { cerrarInicio(); if (location.hash.slice(1) === v) window.dispatchEvent(new HashChangeEvent("hashchange")); else location.hash = v; window.scrollTo(0, 0); }
   function secciones() {
-    const me = C.me, plan = me.plan === "prueba" ? ((TIPOS.find((x) => x.k === me.tipo) || {}).plan || "neg") : me.plan;
-    const oculta = { cot: ["inventario", "live", "equipo"], emp: ["equipo"] }[plan] || [];
+    const me = C.me, plan = me.plan;
+    const oculta = { neg: [], emp: ["live", "equipo"] }[plan] || ["inventario", "live", "equipo"]; // módulos según plan (manual: Business y Live solo en planes altos)
     return [["cotizar", "Cotizar"], ["inventario", "Mi inventario y catálogo"], ["live", "Vender en live"], ["equipo", "Mi equipo"]].filter(([k]) => !oculta.includes(k));
   }
   function abrirMenu() {
     const me = C.me;
     const it = (t, fn) => el("button", { type: "button", onclick: () => { dr.remove(); fn(); } }, t);
-    const nav = el("nav", { "aria-label": "Menú" }, el("h3", { text: me.negocio }), el("small", { text: `${me.planNombre}${me.activo ? ` · ${me.dias} día${me.dias === 1 ? "" : "s"}` : " · vencido"}` }),
+    const nav = el("nav", { "aria-label": "Menú" }, el("h3", { text: me.negocio }), el("small", { text: `${me.planNombre}${me.plan === "gratis" ? ` · ${Math.max(0, me.limite - me.usadas)} de ${me.limite} esta semana` : ` · ${me.dias} día${me.dias === 1 ? "" : "s"}`}` }),
       it("Inicio", () => abrirInicio()), ...secciones().map(([k, t]) => it(t, () => irA(k))), el("hr"),
-      it(me.plan === "prueba" || !me.activo ? "Elegir plan y pagar" : "Cambiar de plan", () => { cerrarInicio(); abrirPlanes(); }),
+      it(me.plan === "gratis" ? "Elegir plan y pagar" : "Cambiar de plan", () => { cerrarInicio(); abrirPlanes(); }),
       it("Mi cuenta", () => { cerrarInicio(); abrirCuenta(); }),
       ...(me.admin ? [it("Panel del dueño", () => { location.href = "/admin"; })] : []));
     const dr = el("div", { class: "cq-dr", onclick: (e) => { if (e.target === dr) dr.remove(); } }, nav);

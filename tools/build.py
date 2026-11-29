@@ -66,8 +66,18 @@ html = html.replace('<meta name="claude:viewport-fit-sides" content="cover">\n',
 i = html.index("</style>") + len("</style>")
 html = cab + html[:i] + "\n</head>\n<body>\n" + html[i:] + "\n</body>\n</html>\n"
 
+# 4) el motor nuevo: el servidor arma la pregunta; la app manda estado y detalles
+cambiar('const opts = { signal: ctl.signal, modelTier: perfil.precision === "alta" ? "default" : "quick" };',
+        'const opts = { signal: ctl.signal, modelTier: perfil.precision === "alta" ? "default" : "quick", params: { estado: S.estado, detalles: S.detalles, notas: S.notas, ciudad: conf.ciudad, tc: conf.tc } };')
+# 5) sin actividad inventada (manual maestro: nada de testimonios ni feed falso)
+cambiar('function feedStart() { feedStop(); if (RM.matches) return;', 'function feedStart() { feedStop(); return;')
+
 pub = raiz / "public"
-(pub / "index.html").write_text(html, encoding="utf-8")
+# la app grande (inventario, catálogo, live) pasa a /negocio; la portada y el cotizador nuevos salen de site/
+(pub / "negocio.html").write_text(html, encoding="utf-8")
+if (pub / "index.html").exists(): (pub / "index.html").unlink()
+for f in (raiz / "site").iterdir():
+    if f.is_file(): shutil.copy2(f, pub / f.name)
 if (pub / "img").exists(): shutil.rmtree(pub / "img")
 shutil.copytree(src / "img", pub / "img")
-print("public/index.html listo:", len(html), "bytes")
+print("public/negocio.html listo:", len(html), "bytes; site/ copiado")

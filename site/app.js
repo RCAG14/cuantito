@@ -1,0 +1,254 @@
+/* Cuantito · cotizador (web). Todo pasa por /api; las fotos se achican aquí y no se guardan en el servidor. */
+(function () {
+  "use strict";
+  const $ = (s) => document.querySelector(s);
+  const h = (t, a = {}, ...k) => { const e = document.createElement(t); for (const [n, v] of Object.entries(a)) { if (v == null || v === false) continue; if (n.startsWith("on")) e.addEventListener(n.slice(2), v); else if (n === "text") e.textContent = v; else e.setAttribute(n, v === true ? "" : v); } k.flat().forEach((x) => x != null && x !== false && e.append(x)); return e; };
+  const LS = { get(k, d) { try { const v = localStorage.getItem("cq." + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem("cq." + k, JSON.stringify(v)); } catch (e) {} } };
+  const fmt = (n) => Math.round(n).toLocaleString("es-BO");
+  const bs = (n) => "Bs " + fmt(n);
+  const r10 = (n) => Math.round(n / 10) * 10;
+  async function api(ruta, opt = {}) {
+    const r = await fetch("/api" + ruta, { credentials: "same-origin", ...opt, headers: opt.body && !(opt.body instanceof FormData) ? { "content-type": "application/json" } : undefined });
+    let d = {}; try { d = await r.json(); } catch (e) {}
+    if (!r.ok) { const e = new Error(d.error || "No hay conexión. Intenta de nuevo."); e.status = r.status; throw e; }
+    return d;
+  }
+  let tt; function toast(t, ms = 3200) { const el = $("#toast"); el.textContent = t; el.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => el.classList.remove("on"), ms); }
+
+  /* ---------- hoja (modal) ---------- */
+  let ultimoFoco = null;
+  function hoja(...hijos) { ultimoFoco = document.activeElement; $("#ovB").replaceChildren(...hijos); $("#ov").hidden = false; const f = $("#ovB").querySelector("button,a,input,select"); (f || $("#ovX")).focus(); }
+  function cerrarHoja() { $("#ov").hidden = true; if (ultimoFoco && ultimoFoco.focus) ultimoFoco.focus(); }
+  $("#ovX").addEventListener("click", cerrarHoja);
+  $("#ov").addEventListener("click", (e) => { if (e.target.id === "ov") cerrarHoja(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#ov").hidden) cerrarHoja(); });
+
+  /* ---------- datos fijos ---------- */
+  const ESTADOS = [["sellado", "Nuevo sellado", 1], ["abierta", "Caja abierta", 0.9], ["comonuevo", "Como nuevo", 0.8], ["muybueno", "Muy bueno", 0.7], ["detalles", "Con detalles", 0.55], ["repuestos", "Para repuestos", 0.25]];
+  const DETALLES = [["pieza", "Falta una pieza", 8], ["caja", "Sin caja original", 5], ["rayones", "Rayones o golpes", 10], ["roto", "Roto o quebrado", 30], ["noenciende", "No enciende o sin probar", 35], ["manual", "Sin manual", 2]];
+  const TIPOS = [
+    { k: "personal", t: "Uso personal", d: "Saber si te están cobrando de más antes de comprar.", p: "Gratis para empezar · Personal 29 Bs" },
+    { k: "emprendimiento", t: "Emprendimiento", d: "Vendes en lives, Marketplace o cajas y quieres poner buen precio.", p: "Gratis para empezar · Emprendedor 119 Bs" },
+    { k: "negocio", t: "Negocio", d: "Tienda con vendedores, lotes y reportes.", p: "Gratis para empezar · Negocio 249 Bs" },
+  ];
+  let ME = null, CONF = {};
+  const S = { fotos: [], estado: "sellado", det: new Set() };
+
+  /* ---------- arranque ---------- */
+  async function arrancar() {
+    api("/config").then((c) => { CONF = c; }).catch(() => {});
+    try { const r = await api("/me"); ME = r.me; ME.pend = r.pagoPendiente; } catch (e) { ME = null; }
+    $("#cargando").hidden = true;
+    if (!ME) { verAuth(); return; }
+    verCot();
+  }
+
+  /* ---------- entrar / crear cuenta ---------- */
+  function tab(cual) {
+    $("#tEntrar").setAttribute("aria-selected", String(cual === "e")); $("#tCrear").setAttribute("aria-selected", String(cual === "c"));
+    $("#fEntrar").hidden = cual !== "e"; $("#fCrear1").hidden = cual !== "c"; $("#fCrear2").hidden = true;
+  }
+  let tipoSel = null;
+  function verAuth() {
+    $("#vAuth").hidden = false; $("#vCot").hidden = true; $("#cupo").hidden = true; $("#btnCuenta").hidden = true;
+    $("#tipos").replaceChildren(...TIPOS.map((x) => h("button", { class: "tipo", type: "button", onclick: () => { tipoSel = x; $("#fCrear1").hidden = true; $("#fCrear2").hidden = false; $("#paso2").textContent = "Paso 2 de 2 · " + x.t; $("#rNomL").textContent = x.k === "personal" ? "Tu nombre" : "Nombre de tu negocio"; $("#rNom").focus(); } }, h("b", { text: x.t }), h("span", { text: x.d }), h("em", { text: x.p }))));
+    $("#rRef").value = LS.get("ref", "") || (localStorage.getItem("cq.ref") || "").replace(/"/g, "");
+    tab(location.hash === "#crear" ? "c" : "e");
+  }
+  $("#tEntrar").addEventListener("click", () => tab("e"));
+  $("#tCrear").addEventListener("click", () => tab("c"));
+  $("#rVolver").addEventListener("click", () => { $("#fCrear2").hidden = true; $("#fCrear1").hidden = false; });
+  $("#fEntrar").addEventListener("submit", async (ev) => {
+    ev.preventDefault(); const b = ev.submitter || ev.target.querySelector("button"); $("#lErr").textContent = ""; b.disabled = true;
+    try { await api("/login", { method: "POST", body: JSON.stringify({ wa: $("#lWa").value, pass: $("#lPass").value }) }); location.hash = ""; await arrancar(); }
+    catch (e) { $("#lErr").textContent = e.message; } finally { b.disabled = false; }
+  });
+  $("#fCrear2").addEventListener("submit", async (ev) => {
+    ev.preventDefault(); const b = ev.target.querySelector("button[type=submit]"); $("#rErr").textContent = ""; b.disabled = true;
+    try { await api("/signup", { method: "POST", body: JSON.stringify({ tipo: tipoSel.k, negocio: $("#rNom").value, email: $("#rMail").value, wa: $("#rWa").value, pass: $("#rPass").value, ref: $("#rRef").value }) }); location.hash = ""; await arrancar(); toast("¡Listo! Tienes 3 cotizaciones gratis esta semana."); }
+    catch (e) { $("#rErr").textContent = e.message; } finally { b.disabled = false; }
+  });
+
+  /* ---------- cupo ---------- */
+  function pintarCupo() {
+    const q = Math.max(0, ME.limite - ME.usadas);
+    const c = $("#cupo"); c.hidden = false; c.textContent = `${q} de ${ME.limite} ${ME.periodo === "semana" ? "esta semana" : "este mes"}`; c.classList.toggle("bajo", q <= 1);
+    $("#btnCuenta").hidden = false;
+  }
+
+  /* ---------- cotizar ---------- */
+  function verCot() {
+    $("#vAuth").hidden = true; $("#vCot").hidden = false; pintarCupo();
+    $("#estados").replaceChildren(...ESTADOS.map(([k, n]) => h("button", { type: "button", role: "radio", "aria-checked": String(S.estado === k), onclick: (e) => { S.estado = k; [...$("#estados").children].forEach((x) => x.setAttribute("aria-checked", String(x === e.currentTarget))); } }, n)));
+    $("#detalles").replaceChildren(...DETALLES.map(([k, n]) => h("button", { type: "button", "aria-pressed": String(S.det.has(k)), onclick: (e) => { S.det.has(k) ? S.det.delete(k) : S.det.add(k); e.currentTarget.setAttribute("aria-pressed", String(S.det.has(k))); } }, n)));
+    pintarFotos(); pintarHist();
+    if (location.hash === "#foto") $("#foto").scrollIntoView({ block: "center" });
+  }
+  function achicar(file, lado = 1600, q = 0.85) { // también quita los datos EXIF (ubicación, etc.) al redibujar
+    return new Promise((res, rej) => {
+      const u = URL.createObjectURL(file), im = new Image();
+      im.onload = () => { const k = Math.min(1, lado / Math.max(im.width, im.height)); const c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c.toDataURL("image/jpeg", q)); };
+      im.onerror = () => { URL.revokeObjectURL(u); rej(new Error("No pude leer esa imagen.")); };
+      im.src = u;
+    });
+  }
+  async function agregarFotos(files) {
+    for (const f of [...files].slice(0, 3 - S.fotos.length)) { try { S.fotos.push(await achicar(f)); } catch (e) { toast(e.message); } }
+    if (files.length > 3) toast("Máximo 3 fotos por producto.");
+    pintarFotos();
+  }
+  function pintarFotos() {
+    $("#fotos").replaceChildren(...S.fotos.map((d, i) => h("figure", {}, h("img", { src: d, alt: "Foto " + (i + 1) }), h("button", { type: "button", "aria-label": "Quitar foto " + (i + 1), onclick: () => { S.fotos.splice(i, 1); pintarFotos(); } }, "×"))));
+    $("#foto").hidden = S.fotos.length >= 3;
+  }
+  $("#inCam").addEventListener("change", (e) => { agregarFotos(e.target.files); e.target.value = ""; });
+  $("#inGal").addEventListener("change", (e) => { agregarFotos(e.target.files); e.target.value = ""; });
+
+  const PASOS = ["Identificando el producto…", "Buscando precios…", "Comparando con Bolivia…", "Calculando…"];
+  let ctl = null, timer = null;
+  $("#btnCancel").addEventListener("click", () => ctl && ctl.abort());
+  $("#btnCot").addEventListener("click", cotizar);
+  async function cotizar() {
+    $("#cErr").textContent = "";
+    const nota = $("#inNota").value.trim();
+    if (!S.fotos.length && !nota) { $("#cErr").textContent = "Saca una foto o escribe la marca y el modelo."; return; }
+    if (ME.usadas >= ME.limite) { sinCupo(); return; }
+    ctl = new AbortController();
+    $("#formCot").hidden = true; $("#res").hidden = true; $("#prog").hidden = false; $("#histBox").hidden = true;
+    const t0 = Date.now(); let i = 0; $("#progT").textContent = PASOS[0];
+    timer = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); $("#progS").textContent = s + " s"; if (s % 5 === 0) $("#progT").textContent = PASOS[Math.min(++i, PASOS.length - 1)]; }, 1000);
+    const aj = LS.get("ajustes", {});
+    try {
+      const d = await api("/cotizar", { method: "POST", signal: ctl.signal, body: JSON.stringify({ images: S.fotos, params: { estado: S.estado, detalles: [...S.det], notas: nota, ciudad: aj.ciudad || "La Paz", tc: aj.tc || 12.5 } }) });
+      const r = JSON.parse(d.text);
+      if (d.noCotizable) { mostrarNoCot(r); return; }
+      ME.usadas++; pintarCupo();
+      const item = { id: d.id || String(Date.now()), t: Date.now(), r, estado: S.estado, det: [...S.det], piden: Number($("#inPiden").value.replace(",", ".")) || 0, thumb: S.fotos[0] ? await miniatura(S.fotos[0]) : "" };
+      const hist = LS.get("hist", []); hist.unshift(item); LS.set("hist", hist.slice(0, 30));
+      mostrarRes(item);
+    } catch (e) {
+      $("#formCot").hidden = false; $("#histBox").hidden = !LS.get("hist", []).length;
+      if (e.name === "AbortError") toast("Cotización cancelada. No se te descontó.");
+      else if (e.status === 429) sinCupo(e.message);
+      else if (e.status === 401) { verAuth(); toast("Tu sesión terminó. Entra de nuevo."); }
+      else $("#cErr").textContent = e.message;
+    } finally { clearInterval(timer); $("#prog").hidden = true; ctl = null; }
+  }
+  function miniatura(d) { return new Promise((res) => { const im = new Image(); im.onload = () => { const c = document.createElement("canvas"); c.width = c.height = 96; const k = Math.max(96 / im.width, 96 / im.height); c.getContext("2d").drawImage(im, (96 - im.width * k) / 2, (96 - im.height * k) / 2, im.width * k, im.height * k); res(c.toDataURL("image/jpeg", 0.7)); }; im.onerror = () => res(""); im.src = d; }); }
+
+  /* ---------- la cuenta del valor (manual maestro, sección 7) ---------- */
+  const num = (v) => { const n = Number(v); return isFinite(n) && n > 0 ? n : 0; };
+  const medio = (x) => !x ? 0 : num(x.tipico) || (num(x.min) && num(x.max) ? (num(x.min) + num(x.max)) / 2 : num(x.min) || num(x.max));
+  function valorar(it) {
+    const r = it.r;
+    const nuevo = medio(r.precio_nuevo_bs), repo = medio(r.puesto_en_bolivia_bs);
+    const base = nuevo && repo ? nuevo * 0.75 + repo * 0.25 : nuevo || repo;
+    const f = (ESTADOS.find((e) => e[0] === it.estado) || ESTADOS[0])[2];
+    const desc = Math.min(0.6, it.det.reduce((a, k) => a + ((DETALLES.find((d) => d[0] === k) || [0, 0, 0])[2] / 100), 0));
+    const valor = r10(base * f * (1 - desc));
+    return { valor, rapida: r10(valor * 0.85), alto: r10(valor * 1.15), nuevo, repo, local: medio(r.marketplace_bs) };
+  }
+  const NIVEL = { alta: ["Confianza alta", "pill-alta"], media: ["Confianza media", "pill-med"], baja: ["Confianza baja", "pill-baja"] };
+  function veredicto(piden, v) {
+    if (!piden || !v.valor) return null;
+    if (piden < v.valor * 0.5) return ["ojo", `Te piden ${bs(piden)}: demasiado barato. Revisa que funcione, que sea original y que no sea robado antes de pagar.`];
+    if (piden <= v.rapida) return ["ganga", `Te piden ${bs(piden)}: está por debajo de la venta rápida. Buen precio.`];
+    if (piden <= v.alto) return ["justo", `Te piden ${bs(piden)}: está dentro de un precio justo.`];
+    return ["caro", `Te piden ${bs(piden)}: está caro. Puedes regatear hacia ${bs(v.valor)}.`];
+  }
+  const mkUrl = (q) => `https://www.facebook.com/marketplace/lapaz/search?query=${encodeURIComponent(q)}`;
+  function mostrarRes(it) {
+    const r = it.r, v = valorar(it), est = (ESTADOS.find((e) => e[0] === it.estado) || ESTADOS[0])[1];
+    const nv = NIVEL[r.nivel] || NIVEL.baja, ver = veredicto(it.piden, v);
+    const og = r.origen || {};
+    const fila = (a, b) => h("div", {}, h("span", { text: a }), h("b", { text: b }));
+    const rng = (x) => x && (num(x.min) || num(x.max)) ? (num(x.min) && num(x.max) && Math.round(x.min) !== Math.round(x.max) ? `${bs(x.min)} – ${fmt(x.max)}` : bs(num(x.min) || num(x.max))) : null;
+    const fuentes = Array.isArray(r.fuentes) ? r.fuentes : [];
+    const cuando = r.consultado ? new Date(r.consultado).toLocaleString("es-BO", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+    const resumen = `${r.producto}${r.modelo ? " " + r.modelo : ""} (${est}): valor estimado ${bs(v.valor)}, venta rápida ${bs(v.rapida)}, rango alto ${bs(v.alto)}. Cotizado con Cuantito.`;
+    $("#res").replaceChildren(h("article", { class: "card rc" },
+      h("div", { class: "rhead" }, h("div", {}, h("h2", { text: r.producto || "Producto" }), h("p", { class: "sub", text: [r.marca, r.modelo, est].filter(Boolean).join(" · ") })), h("span", { class: "pill " + nv[1], text: nv[0] })),
+      v.valor ? h("div", { class: "big" }, h("small", { text: "Valor estimado en Bolivia" }), h("b", { text: bs(v.valor) })) : h("p", { class: "note", text: "No hay datos suficientes para dar un valor." }),
+      v.valor ? h("div", { class: "g3" }, h("div", {}, h("small", { text: "Venta rápida" }), h("b", { text: bs(v.rapida) })), h("div", {}, h("small", { text: "Rango alto" }), h("b", { text: bs(v.alto) })), h("div", {}, h("small", { text: "Reponerlo" }), h("b", { text: v.repo ? bs(v.repo) : "—" }))) : null,
+      ver ? h("p", { class: "verd " + ver[0], text: ver[1] }) : null,
+      h("div", { class: "cmp" },
+        og.min || og.usd_min ? fila(`Internacional${og.pais ? " · " + og.pais : ""}${og.tienda ? " (" + og.tienda + ")" : ""}`, og.usd_min ? `US$ ${fmt(og.usd_min)}${og.usd_max && og.usd_max !== og.usd_min ? "–" + fmt(og.usd_max) : ""}` : `${og.moneda || ""} ${fmt(og.min)}${og.max && og.max !== og.min ? "–" + fmt(og.max) : ""}`) : null,
+        rng(r.puesto_en_bolivia_bs) ? fila("Traerlo a Bolivia (compra + flete + impuestos)", rng(r.puesto_en_bolivia_bs)) : null,
+        rng(r.precio_nuevo_bs) ? fila("Nuevo en Bolivia", rng(r.precio_nuevo_bs)) : null,
+        rng(r.marketplace_bs) ? fila("Avisos locales", rng(r.marketplace_bs)) : fila("Avisos locales", "Sin comparables locales suficientes")),
+      og.razon ? h("p", { class: "mut small", text: "Por qué ese mercado: " + og.razon }) : null,
+      r.alerta ? h("p", { class: "note", text: r.alerta }) : null,
+      h("div", {}, h("h3", { class: "h2s", style: "margin-top:0", text: "Fuentes" }),
+        fuentes.length ? h("ul", { class: "fuentes" }, fuentes.map((f) => h("li", {}, h("a", { href: f.url, target: "_blank", rel: "noopener noreferrer nofollow", text: f.tienda || new URL(f.url).hostname }), h("span", { text: (f.precio ? `${f.moneda || ""} ${fmt(f.precio)}` : "") + (f.tipo === "local" ? " · local" : "") + (f.exacto ? "" : " · equivalente") })))) : h("p", { class: "mut small", text: "No se encontraron páginas con el precio de este modelo exacto: los valores son una estimación." }),
+        h("p", { class: "mut small", text: `Consultado: ${cuando} · Es una estimación con fuentes, no una garantía de venta.` })),
+      h("div", { class: "acts" },
+        h("a", { class: "btn btn-primary", href: mkUrl(r.busqueda || [r.marca, r.producto].filter(Boolean).join(" ")), target: "_blank", rel: "noopener noreferrer" }, "Buscar en Marketplace"),
+        h("button", { class: "btn btn-ghost", type: "button", onclick: () => navigator.clipboard.writeText(resumen).then(() => toast("Resumen copiado"), () => toast(resumen, 6000)) }, "Copiar resumen"),
+        h("button", { class: "btn btn-ghost", type: "button", onclick: nueva }, "Cotizar otro producto"))));
+    $("#formCot").hidden = true; $("#res").hidden = false; $("#histBox").hidden = true;
+    $("#res").scrollIntoView({ block: "start" });
+  }
+  function mostrarNoCot(r) {
+    $("#formCot").hidden = true; $("#res").hidden = false;
+    $("#res").replaceChildren(h("article", { class: "card rc" }, h("h2", { text: "No pude identificar bien este producto" }),
+      h("p", { text: r.alerta || "Prueba con una foto de la etiqueta donde se vea la marca y el modelo, o escríbelos." }),
+      h("p", { class: "mut small", text: "No se te descontó esta cotización." }),
+      h("button", { class: "btn btn-primary", type: "button", onclick: () => { $("#res").hidden = true; $("#formCot").hidden = false; } }, "Intentar de nuevo")));
+  }
+  function nueva() { S.fotos = []; S.det.clear(); $("#inNota").value = ""; $("#inPiden").value = ""; $("#res").hidden = true; $("#formCot").hidden = false; verCot(); window.scrollTo(0, 0); }
+  function pintarHist() {
+    const hist = LS.get("hist", []);
+    $("#histBox").hidden = !hist.length || !$("#res").hidden;
+    $("#hist").replaceChildren(...hist.slice(0, 10).map((it) => h("li", {}, h("button", { type: "button", onclick: () => mostrarRes(it) },
+      it.thumb ? h("img", { src: it.thumb, alt: "" }) : h("img", { alt: "" }), h("span", { class: "grow" }, h("b", { text: it.r.producto }), h("span", { class: "mut small", text: new Date(it.t).toLocaleDateString("es-BO") })), h("b", { text: bs(valorar(it).valor) })))));
+  }
+
+  /* ---------- planes, pago y cuenta ---------- */
+  function sinCupo(msg) {
+    hoja(h("h2", { id: "ovT", text: "Se acabaron tus cotizaciones" }), h("p", { text: msg || (ME.periodo === "semana" ? "Tus 3 cotizaciones gratis se renuevan el lunes." : "Llegaste al límite de tu plan.") }), h("button", { class: "btn btn-primary", type: "button", onclick: planes }, "Ver planes"));
+  }
+  function planes() {
+    const P = CONF.planes || {};
+    hoja(h("h2", { id: "ovT", text: "Elige tu plan" }), h("p", { class: "mut", text: "Pagas con el QR desde tu banco. Se activa cuando confirmamos el pago." }),
+      ...Object.entries(P).filter(([, p]) => p.precio > 0).map(([k, p]) => h("button", { class: "tipo", type: "button", onclick: () => pagar(k) }, h("b", { text: `${p.n} · ${p.precio} Bs/mes` }), h("span", { text: `${p.lim} cotizaciones cada 30 días` + (ME.plan === k ? " · tu plan" : "") }))));
+  }
+  function pagar(k) {
+    const p = (CONF.planes || {})[k]; if (!p) return;
+    if (ME.pend) { hoja(h("h2", { id: "ovT", text: "Pago en revisión" }), h("p", { text: "Ya recibimos tu comprobante. Te avisamos cuando se active." })); return; }
+    const foto = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp" }), e = h("p", { class: "err" }), go = h("button", { class: "btn btn-primary", type: "submit" }, "Enviar comprobante");
+    hoja(h("h2", { id: "ovT", text: `Pagar ${p.n}` }), h("p", { class: "big" }, h("b", { text: `${p.precio} Bs` })),
+      CONF.qr ? h("img", { class: "qr", src: "/api/qr", alt: "QR para pagar" }) : h("p", { text: `Pide el QR por WhatsApp al ${CONF.wa || "64047012"}.` }),
+      h("p", { class: "small", text: "1. Escanea el QR con la app de tu banco. 2. Saca captura del comprobante. 3. Súbela aquí." }),
+      h("form", { class: "form", style: "padding:0", onsubmit: async (ev) => {
+        ev.preventDefault(); e.textContent = "";
+        if (!foto.files[0]) { e.textContent = "Sube la captura del comprobante."; return; }
+        go.disabled = true; go.textContent = "Enviando…";
+        const fd = new FormData(); fd.append("plan", k); fd.append("foto", foto.files[0]);
+        try { await api("/pago", { method: "POST", body: fd }); ME.pend = { plan: k }; cerrarHoja(); toast("Comprobante enviado. Te avisamos al activar tu plan.", 5000); }
+        catch (er) { e.textContent = er.message; go.disabled = false; go.textContent = "Enviar comprobante"; }
+      } }, h("label", {}, "Captura del comprobante", foto), e, go));
+  }
+  function ajustes() {
+    const aj = LS.get("ajustes", {});
+    const ciudad = h("select", {}, ["La Paz", "El Alto", "Cochabamba", "Santa Cruz", "Oruro", "Sucre", "Potosí", "Tarija"].map((c) => h("option", { value: c, text: c, selected: (aj.ciudad || "La Paz") === c })));
+    const tc = h("input", { inputmode: "decimal", value: String(aj.tc || 12.5), maxlength: "6" });
+    hoja(h("h2", { id: "ovT", text: "Ajustes" }), h("label", { class: "lbl", style: "margin:0" }, "Tu ciudad", ciudad),
+      h("label", { class: "lbl" }, "Dólar a cuánto lo calculas (Bs)", tc), h("p", { class: "mut small", text: "Es tu supuesto, no la tasa oficial. Se usa para pasar precios de afuera a bolivianos." }),
+      h("button", { class: "btn btn-primary", type: "button", onclick: () => { const v = Number(tc.value.replace(",", ".")); LS.set("ajustes", { ciudad: ciudad.value, tc: v >= 5 && v <= 30 ? v : 12.5 }); cerrarHoja(); toast("Ajustes guardados"); } }, "Guardar"));
+  }
+  $("#btnCuenta").addEventListener("click", () => {
+    const fecha = (t) => new Date(t).toLocaleDateString("es-BO", { weekday: "long", day: "numeric", month: "long" });
+    hoja(h("h2", { id: "ovT", text: ME.negocio }), h("p", { class: "mut", text: `WhatsApp ${ME.wa}${ME.email ? " · " + ME.email : ""}` }),
+      h("p", {}, h("b", { text: `Plan ${ME.planNombre}` }), ` · ${ME.usadas} de ${ME.limite} cotizaciones ${ME.periodo === "semana" ? "esta semana" : "en este periodo"}. Se renueva el ${fecha(ME.renueva)}.`),
+      ME.vencido ? h("p", { class: "note", text: "Tu plan pagado venció: volviste al plan Gratis. Tu historial sigue aquí." }) : null,
+      ME.pend ? h("p", { class: "note", text: "Tienes un pago en revisión." }) : null,
+      h("button", { class: "btn btn-primary", type: "button", onclick: planes }, ME.plan === "gratis" ? "Elegir plan y pagar" : "Renovar o cambiar plan"),
+      ["emp", "neg"].includes(ME.plan) || ME.admin ? h("a", { class: "btn btn-ghost", href: "/negocio" }, "Inventario, catálogo y live") : null,
+      h("button", { class: "btn btn-ghost", type: "button", onclick: ajustes }, "Ajustes (ciudad y dólar)"),
+      ME.admin ? h("a", { class: "btn btn-ghost", href: "/admin" }, "Panel del dueño") : null,
+      h("button", { class: "btn btn-ghost", type: "button", onclick: async () => { await api("/logout", { method: "POST" }).catch(() => {}); ME = null; cerrarHoja(); verAuth(); } }, "Salir de mi cuenta"));
+  });
+
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  arrancar();
+})();
