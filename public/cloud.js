@@ -144,7 +144,7 @@
 
   /* ---------- tipos de uso y planes ---------- */
   const TIPOS = [
-    { k: "personal", plan: "personal", t: "Uso personal", d: "Para saber si te están cobrando de más antes de comprar. Foto, valor y fuentes.", p: "40 Bs al mes · 20 cotizaciones (Pro: 59 Bs · 60)" },
+    { k: "personal", plan: "personal", t: "Uso personal", d: "Para saber si te están cobrando de más antes de comprar. Foto, valor y fuentes.", p: "40 Bs al mes · 20 cotizaciones (Pro: 70 Bs · 60)" },
     { k: "emprendimiento", plan: "emp", t: "Emprendimiento", d: "Vendes en lives, Marketplace o cajas: cotizar, inventario, catálogo y Excel.", p: "140 Bs al mes · 150 cotizaciones" },
     { k: "negocio", plan: "neg", t: "Negocio", d: "Tienda con vendedores: todo lo anterior más equipo y reportes.", p: "290 Bs al mes · 300 cotizaciones" },
   ];
