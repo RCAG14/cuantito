@@ -174,9 +174,11 @@ function preguntaIA(p, nFotos) {
     `4. SIEMPRE calcula el costo de reposición puesto en Bolivia aunque no haya precio local: precio de origen en USD × ${tc} + envío courier (unos US$ 10-15 por paquete pequeño o 15 % del valor, lo que sea mayor) + impuestos de importación (gravamen ~10 % + IVA ~14,94 % ≈ 26 % sobre compra+envío). Nunca lo dejes en 0 si tienes precio de origen.`,
     "5. Precio NUEVO en Bolivia hoy, en Bs: si hay precio local del mismo modelo úsalo; si no, estímalo como reposición + margen normal de tienda (20-35 %) y dilo en 'alerta'. No descuentes por estado: eso lo hace la app.",
     "6. COMPARA con los parecidos: en 'similares_bs' pon el rango de precios en Bolivia de productos parecidos (otras marcas), y en 'comparacion' explica en 1 o 2 frases simples si este producto vale más o menos que esos parecidos y por qué (marca reconocida europea/americana vs. genérica china, funciones, calidad). Usa también los precios que vio el usuario, si los dio.",
+    "7. En 'beneficios' pon de 3 a 5 etiquetas MUY cortas (1 a 3 palabras) con ventajas reales y comprobables de este producto o su marca, por ejemplo: «Marca europea», «Alta precisión», «Mide en 1 segundo», «Garantía 2 años», «Duradero». No inventes ni exageres: si se fabrica en China no digas «no es chino»; habla del origen de la MARCA solo si es cierto.",
+    "Escribe 'alerta', 'comparacion' y 'razon' en español sencillo para un comprador común, sin nombres técnicos de campos (nunca escribas marketplace_bs, JSON, etc.).",
     "Reglas de honestidad: cada precio en 'fuentes' debe salir de una página que encontraste en la búsqueda, con su URL tal cual. No inventes URL, tiendas ni precios. Si no hay avisos locales del mismo modelo, pon marketplace_bs en 0 y dilo en 'alerta' («sin comparables locales del mismo modelo»), pero igual da reposición, precio nuevo estimado y parecidos. Si no puedes identificar el producto, pon nivel 'no_cotizable' y pide otra foto.",
     "Responde al final SOLO con un objeto JSON, sin texto antes ni después:",
-    '{"producto":"nombre corto en español","marca":"","modelo":"","categoria":"","confianza":0,"nivel":"alta|media|baja|no_cotizable","origen":{"pais":"","tienda":"","razon":"","moneda":"USD","min":0,"max":0,"usd_min":0,"usd_max":0},"puesto_en_bolivia_bs":{"min":0,"max":0},"marketplace_bs":{"min":0,"tipico":0,"max":0},"precio_nuevo_bs":{"min":0,"tipico":0,"max":0},"similares_bs":{"min":0,"tipico":0,"max":0},"comparacion":"","fuentes":[{"url":"","tienda":"","precio":0,"moneda":"","tipo":"internacional|local|parecido","exacto":true}],"busqueda":"2 a 4 palabras para buscarlo en Marketplace","colores":[],"piezas_esperadas":[],"titulo":"título para publicar","descripcion":"","alerta":""}',
+    '{"producto":"nombre corto en español","marca":"","modelo":"","categoria":"","confianza":0,"nivel":"alta|media|baja|no_cotizable","origen":{"pais":"","tienda":"","razon":"","moneda":"USD","min":0,"max":0,"usd_min":0,"usd_max":0},"puesto_en_bolivia_bs":{"min":0,"max":0},"marketplace_bs":{"min":0,"tipico":0,"max":0},"precio_nuevo_bs":{"min":0,"tipico":0,"max":0},"similares_bs":{"min":0,"tipico":0,"max":0},"comparacion":"","beneficios":[],"fuentes":[{"url":"","tienda":"","precio":0,"moneda":"","tipo":"internacional|local|parecido","exacto":true}],"busqueda":"2 a 4 palabras para buscarlo en Marketplace","colores":[],"piezas_esperadas":[],"titulo":"título para publicar","descripcion":"","alerta":""}',
     "confianza va de 0 a 100. nivel: alta = modelo exacto + varias fuentes recientes + precio local; media = modelo probable o datos parciales; baja = equivalentes o sin datos locales.",
   ].filter(Boolean).join("\n");
 }
@@ -409,6 +411,18 @@ export async function onRequest({ request, env, params }) {
     }
     const m = ruta.match(/^\/admin\/comprobante\/([0-9a-f]{16})$/);
     if (m) { const o = await leer(env, "comprobantes/" + m[1]); return o ? imagenResp(o) : err("No existe", 404); }
+    if (ruta === "/admin/reporte" && M === "GET") {
+      const dias = Math.min(Math.max(Number(url.searchParams.get("dias")) || 14, 1), 90), desde = Date.now() - dias * DIA;
+      const dia = "date((ts/1000) - 14400, 'unixepoch')"; // día en hora de La Paz (UTC-4)
+      const porDia = await todos(env, `SELECT ${dia} AS d, COUNT(*) AS n, SUM(ok) AS ok, SUM(tok_in) AS tin, SUM(tok_out) AS tout, SUM(busquedas) AS busq, ROUND(AVG(ms)) AS ms FROM cotizaciones WHERE ts > ? GROUP BY d ORDER BY d`, desde);
+      const altas = await todos(env, `SELECT date((creado/1000) - 14400, 'unixepoch') AS d, COUNT(*) AS n FROM usuarios WHERE creado > ? GROUP BY d`, desde);
+      const ultimas = await todos(env, "SELECT c.ts, c.ok, c.ms, c.producto, c.confianza, c.fuentes, c.busquedas, c.tok_in, c.tok_out, u.negocio, u.wa FROM cotizaciones c LEFT JOIN usuarios u ON u.id=c.uid ORDER BY c.ts DESC LIMIT 300");
+      const top = await todos(env, "SELECT producto, COUNT(*) AS n FROM cotizaciones WHERE ok=1 AND ts > ? AND producto IS NOT NULL GROUP BY producto ORDER BY n DESC LIMIT 15", desde);
+      const quienes = await todos(env, "SELECT u.negocio, u.wa, u.plan, COUNT(*) AS n, MAX(c.ts) AS ultima FROM cotizaciones c JOIN usuarios u ON u.id=c.uid WHERE c.ts > ? GROUP BY c.uid ORDER BY n DESC LIMIT 30", desde);
+      for (const q of quienes) q.plan = planDe(q.plan);
+      const planes = await todos(env, "SELECT plan, COUNT(*) AS n FROM usuarios GROUP BY plan");
+      return json({ dias, porDia, altas, ultimas, top, quienes, planes: planes.map((x) => ({ plan: planDe(x.plan), n: x.n })), tc: TC_DEFECTO });
+    }
     if (ruta === "/admin/pago" && M === "POST") {
       const b = await body();
       const p = await uno(env, "SELECT * FROM pagos WHERE id=?", String(b.id));

@@ -154,10 +154,10 @@
   function veredicto(piden, v) {
     if (!piden || !v.valor) return null;
     const ref = v.simMin ? ` Parecidos de otras marcas se consiguen desde ${bs(v.simMin)}.` : "";
-    if (piden < v.valor * 0.5) return ["ojo", `Te piden ${bs(piden)}: demasiado barato. Revisa que funcione, que sea original y que no sea robado antes de pagar.`];
-    if (piden <= v.rapida) return ["ganga", `Te piden ${bs(piden)}: está por debajo de la venta rápida. Buen precio.`];
-    if (piden <= v.alto) return ["justo", `Te piden ${bs(piden)}: está dentro de un precio justo.` + ref];
-    return ["caro", `Te piden ${bs(piden)}: está caro, unos ${bs(piden - v.valor)} por encima de lo justo. Puedes regatear hacia ${bs(v.valor)}.` + ref];
+    if (piden < v.valor * 0.5) return ["ojo", "Mucho menos de lo que vale. Revisa que funcione, que sea original y que no sea robado antes de pagar."];
+    if (piden <= v.rapida) return ["ganga", `Está por debajo de lo que vale (${bs(v.valor)}). Buen precio.`];
+    if (piden <= v.alto) return ["justo", `Está dentro de un precio justo (vale unos ${bs(v.valor)}).` + ref];
+    return ["caro", `Te están cobrando unos ${bs(piden - v.valor)} de más. Regatea hacia ${bs(v.valor)}.` + ref];
   }
   const mkUrl = (q) => `https://www.facebook.com/marketplace/lapaz/search?query=${encodeURIComponent(q)}`;
   function mostrarRes(it) {
@@ -169,20 +169,25 @@
     const fuentes = Array.isArray(r.fuentes) ? r.fuentes : [];
     const cuando = r.consultado ? new Date(r.consultado).toLocaleString("es-BO", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
     const resumen = `${r.producto}${r.modelo ? " " + r.modelo : ""} (${est}): valor estimado ${bs(v.valor)}, venta rápida ${bs(v.rapida)}, rango alto ${bs(v.alto)}. Cotizado con Cuantito.`;
-    $("#res").replaceChildren(h("article", { class: "card rc" },
-      h("div", { class: "rhead" }, h("div", {}, h("h2", { text: r.producto || "Producto" }), h("p", { class: "sub", text: [r.marca, r.modelo, est].filter(Boolean).join(" · ") })), h("span", { class: "pill " + nv[1], text: nv[0] })),
-      v.valor ? h("div", { class: "big" }, h("small", { text: "Valor estimado en Bolivia" }), h("b", { text: bs(v.valor) })) : h("p", { class: "note", text: "No hay datos suficientes para dar un valor." }),
-      v.valor ? h("div", { class: "g3" }, h("div", {}, h("small", { text: "Venta rápida" }), h("b", { text: bs(v.rapida) })), h("div", {}, h("small", { text: "Rango alto" }), h("b", { text: bs(v.alto) })), h("div", {}, h("small", { text: "Reponerlo" }), h("b", { text: v.repo ? bs(v.repo) : "—" }))) : null,
-      ver ? h("p", { class: "verd " + ver[0], text: ver[1] }) : null,
+    const ETQ = { ganga: "BARATO", justo: "EN SU PRECIO", caro: "CARO", ojo: "DEMASIADO BARATO" };
+    const benef = (Array.isArray(r.beneficios) ? r.beneficios : []).map((x) => String(x).slice(0, 30)).filter(Boolean).slice(0, 6);
+    const masInfo = h("details", { class: "mas" }, h("summary", {}, "Más información"),
       h("div", { class: "cmp" },
         og.min || og.usd_min ? fila(`Internacional${og.pais ? " · " + og.pais : ""}${og.tienda ? " (" + og.tienda + ")" : ""}`, og.usd_min ? `US$ ${fmt(og.usd_min)}${og.usd_max && og.usd_max !== og.usd_min ? "–" + fmt(og.usd_max) : ""}` : `${og.moneda || ""} ${fmt(og.min)}${og.max && og.max !== og.min ? "–" + fmt(og.max) : ""}`) : null,
         rng(r.puesto_en_bolivia_bs) ? fila("Traerlo a Bolivia (compra + flete + impuestos)", rng(r.puesto_en_bolivia_bs)) : null,
         rng(r.precio_nuevo_bs) ? fila("Nuevo en Bolivia", rng(r.precio_nuevo_bs)) : null,
         rng(r.marketplace_bs) ? fila("Mismo modelo en avisos locales", rng(r.marketplace_bs)) : fila("Mismo modelo en avisos locales", "No se encontró"),
         rng(r.similares_bs) ? fila("Parecidos en Bolivia (otras marcas)", rng(r.similares_bs)) : null),
-      r.comparacion ? h("p", { class: "verd justo", text: r.comparacion }) : null,
       og.razon ? h("p", { class: "mut small", text: "Por qué ese mercado: " + og.razon }) : null,
-      r.alerta ? h("p", { class: "note", text: r.alerta }) : null,
+      r.alerta ? h("p", { class: "note", text: r.alerta }) : null);
+    $("#res").replaceChildren(h("article", { class: "card rc" },
+      h("div", { class: "rhead" }, h("div", {}, h("h2", { text: r.producto || "Producto" }), h("p", { class: "sub", text: [r.marca, r.modelo, est].filter(Boolean).join(" · ") })), h("span", { class: "pill " + nv[1], text: nv[0] })),
+      ver ? h("div", { class: "piden " + ver[0] }, h("small", { text: "TE ESTÁN PIDIENDO" }), h("div", { class: "piden-r" }, h("b", { text: bs(it.piden) }), h("span", { class: "etq", text: ETQ[ver[0]] })), h("p", { text: ver[1] })) : null,
+      v.valor ? h("div", { class: "big" }, h("small", { text: "Valor estimado en Bolivia" }), h("b", { text: bs(v.valor) })) : h("p", { class: "note", text: "No hay datos suficientes para dar un valor." }),
+      v.valor ? h("div", { class: "g3" }, h("div", {}, h("small", { text: "Venta rápida" }), h("b", { text: bs(v.rapida) })), h("div", {}, h("small", { text: "Rango alto" }), h("b", { text: bs(v.alto) })), h("div", {}, h("small", { text: "Reponerlo" }), h("b", { text: v.repo ? bs(v.repo) : "—" }))) : null,
+      benef.length ? h("div", { class: "benef" }, h("small", { text: r.marca ? `LO BUENO DE ${String(r.marca).toUpperCase()}` : "LO BUENO DE ESTE PRODUCTO" }), h("div", { class: "tags" }, benef.map((b) => h("span", { class: "tag", text: "✓ " + b })))) : null,
+      r.comparacion ? h("p", { class: "verd justo", text: r.comparacion }) : null,
+      masInfo,
       h("div", {}, h("h3", { class: "h2s", style: "margin-top:0", text: "Fuentes" }),
         fuentes.length ? h("ul", { class: "fuentes" }, fuentes.map((f) => h("li", {}, h("a", { href: f.url, target: "_blank", rel: "noopener noreferrer nofollow", text: f.tienda || new URL(f.url).hostname }), h("span", { text: (f.precio ? `${f.moneda || ""} ${fmt(f.precio)}` : "") + (f.tipo === "local" ? " · local" : f.tipo === "parecido" ? " · parecido" : "") + (f.exacto || f.tipo === "parecido" ? "" : " · equivalente") })))) : h("p", { class: "mut small", text: "No se encontraron páginas con el precio de este modelo exacto: los valores son una estimación." }),
         h("p", { class: "mut small", text: `Consultado: ${cuando} · Es una estimación con fuentes, no una garantía de venta.` })),

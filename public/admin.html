@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0f7a43">
+<meta name="theme-color" content="#07784f">
 <title>Panel del dueño · Cuantito</title>
 <link rel="icon" href="/icons/icon-192.png">
 <style>
-:root{--bg:#f4f7f5;--card:#fff;--ink:#14231b;--mut:#5a6b62;--line:#dbe5df;--g:#0f7a43;--warn:#a85a00;--bad:#b3261e}
+:root{--bg:#f4f7f5;--card:#fff;--ink:#14231b;--mut:#5a6b62;--line:#dbe5df;--g:#07784f;--warn:#a85a00;--bad:#b3261e}
 @media (prefers-color-scheme: dark){:root{--bg:#0e1612;--card:#17221c;--ink:#e8f0eb;--mut:#9fb2a8;--line:#2a3a31}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Figtree,system-ui,sans-serif;padding:16px;max-width:900px;margin:0 auto}
 h1{font-size:24px;margin:4px 0 12px}h2{font-size:18px;margin:22px 0 8px}
@@ -20,14 +20,16 @@ button{border:0;border-radius:10px;padding:9px 12px;font-weight:700;background:v
 input,select{padding:9px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);max-width:100%}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .tbl{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px;background:var(--card)}td,th{border-bottom:1px solid var(--line);padding:8px;text-align:left;white-space:nowrap}
+.bars{display:flex;align-items:flex-end;gap:4px;height:120px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px}.bars div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font-size:11px;color:var(--mut);height:100%}.bars i{display:block;width:100%;background:var(--g);border-radius:4px 4px 0 0;min-height:2px}.bars i.f{background:var(--bad)}
 .pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:800;background:var(--line)}.pend{background:#ffe8c7;color:#6b3a00}.ok{background:#cdeedb;color:#0b4a28}
 #big{position:fixed;inset:0;background:rgba(0,0,0,.8);display:none;align-items:center;justify-content:center;z-index:9}#big img{max-width:96vw;max-height:92vh}
 </style>
 </head>
 <body>
-<p><a href="/" style="color:var(--g)">← Volver a la app</a></p>
+<p><a href="/app" style="color:var(--g)">← Volver a la app</a></p>
 <h1>Panel del dueño</h1>
 <div id="app" class="mut">Cargando…</div>
+<div id="rep"></div>
 <div id="big" onclick="this.style.display='none'"><img alt="Comprobante"></div>
 <script>
 const $ = (s) => document.querySelector(s);
@@ -73,7 +75,33 @@ async function afiliado() { try { await api("/admin/afiliado", { method: "POST",
 async function subirQR() { const f = $("#qr").files[0]; if (!f) return; const fd = new FormData(); fd.append("foto", f); try { await api("/admin/qr", { method: "POST", body: fd }); cargar(); } catch (e) { alertar(e); } }
 function alertar(e) { const p = document.createElement("p"); p.style.color = "var(--bad)"; p.textContent = e.message; $("#app").prepend(p); setTimeout(() => p.remove(), 5000); }
 function bajarUsuarios() { csv("cuantito-cuentas.csv", [["Negocio", "WhatsApp", "Plan", "Plan pedido", "Vence", "Cotizaciones", "Paquetería", "Creado"], ...D.usuarios.map((u) => [u.negocio, u.wa, u.plan, u.plan_pedido, new Date(u.vence).toLocaleDateString("es-BO"), u.usadas, u.ref, new Date(u.creado).toLocaleDateString("es-BO")])]); }
-cargar();
+// ---------- reportes: qué buscan, qué falla, cuántos clientes, cuánto cuesta ----------
+// Precio de la IA (Claude Haiku 5.5, hasta 100 mil tokens por pregunta): US$ 0,10 por millón de entrada, 0,50 de salida; búsqueda web US$ 10 por mil.
+const costo = (tin, tout, busq) => (tin || 0) / 1e6 * 0.10 + (tout || 0) / 1e6 * 0.50 + (busq || 0) * 0.01;
+let R;
+async function reporte(dias = 14) {
+  try { R = await api("/admin/reporte?dias=" + dias); } catch (e) { $("#rep").textContent = ""; return; }
+  const tot = R.porDia.reduce((a, d) => ({ n: a.n + d.n, ok: a.ok + (d.ok || 0), c: a.c + costo(d.tin, d.tout, d.busq) }), { n: 0, ok: 0, c: 0 });
+  const nuevas = R.altas.reduce((a, d) => a + d.n, 0);
+  const max = Math.max(1, ...R.porDia.map((d) => d.n));
+  $("#rep").innerHTML = `
+  <h2>Reportes <select onchange="reporte(this.value)">${[7, 14, 30, 90].map((d) => `<option value="${d}" ${d == R.dias ? "selected" : ""}>Últimos ${d} días</option>`).join("")}</select></h2>
+  <div class="k"><div><span class="mut">Cotizaciones</span><b>${tot.n}</b></div><div><span class="mut">Salieron bien</span><b>${tot.n ? Math.round(tot.ok / tot.n * 100) : 0} %</b></div>
+  <div><span class="mut">Fallaron</span><b>${tot.n - tot.ok}</b></div><div><span class="mut">Costo IA (aprox.)</span><b>US$ ${tot.c.toFixed(2)}</b><span class="mut">≈ Bs ${(tot.c * R.tc).toFixed(1)} · Bs ${tot.n ? (tot.c * R.tc / tot.n).toFixed(2) : 0} c/u</span></div>
+  <div><span class="mut">Cuentas nuevas</span><b>${nuevas}</b></div><div><span class="mut">Cuentas por plan</span><b style="font-size:15px">${R.planes.map((p) => `${esc(p.plan)}: ${p.n}`).join(" · ")}</b></div></div>
+  <p class="mut">Cotizaciones por día (verde = bien, rojo = falló)</p>
+  <div class="bars">${R.porDia.map((d) => `<div title="${d.d}: ${d.n}"><i class="f" style="height:${(d.n - (d.ok || 0)) / max * 90}%"></i><i style="height:${(d.ok || 0) / max * 90}%"></i>${d.d.slice(8)}</div>`).join("") || '<span class="mut">Sin datos todavía.</span>'}</div>
+  <h2>Lo más buscado</h2>
+  <div class="tbl"><table><tr><th>Producto</th><th>Veces</th></tr>${R.top.map((t) => `<tr><td>${esc(t.producto)}</td><td>${t.n}</td></tr>`).join("") || '<tr><td colspan="2" class="mut">Sin datos.</td></tr>'}</table></div>
+  <h2>Quién más usa Cuantito</h2>
+  <div class="tbl"><table><tr><th>Cliente</th><th>WhatsApp</th><th>Plan</th><th>Cotizaciones</th><th>Última</th></tr>${R.quienes.map((q) => `<tr><td>${esc(q.negocio)}</td><td>${esc(q.wa)}</td><td>${esc(q.plan)}</td><td>${q.n}</td><td>${fecha(q.ultima)}</td></tr>`).join("")}</table></div>
+  <h2>Últimas búsquedas <button class="s" onclick="bajarBusquedas()">Descargar Excel</button></h2>
+  <div class="tbl"><table><tr><th>Fecha</th><th>Cliente</th><th>Producto o motivo de falla</th><th>Resultado</th><th>Fuentes</th><th>Tardó</th><th>Costo</th></tr>
+  ${R.ultimas.slice(0, 60).map((c) => `<tr><td>${fecha(c.ts)}</td><td>${esc(c.negocio || "")}</td><td style="white-space:normal;min-width:220px">${esc(c.producto || "")}</td><td>${c.ok ? '<span class="pill ok">bien</span>' : `<span class="pill pend">${esc(c.confianza === "no_cotizable" ? "no identificó" : "falló")}</span>`}${c.ok && c.confianza ? " " + esc(c.confianza) : ""}</td><td>${c.fuentes ?? ""}</td><td>${Math.round((c.ms || 0) / 1000)} s</td><td>US$ ${costo(c.tok_in, c.tok_out, c.busquedas).toFixed(3)}</td></tr>`).join("") || '<tr><td colspan="7" class="mut">Todavía no hay búsquedas.</td></tr>'}</table></div>
+  <p class="mut">El costo es un cálculo aproximado con los precios públicos de la IA. El cobro real lo ves en console.anthropic.com → Gasto y uso.</p>`;
+}
+function bajarBusquedas() { csv("cuantito-busquedas.csv", [["Fecha", "Cliente", "WhatsApp", "Producto o falla", "Resultado", "Confianza", "Fuentes", "Segundos", "Costo US$"], ...R.ultimas.map((c) => [new Date(c.ts).toLocaleString("es-BO"), c.negocio, c.wa, c.producto, c.ok ? "bien" : "falló", c.confianza, c.fuentes, Math.round((c.ms || 0) / 1000), costo(c.tok_in, c.tok_out, c.busquedas).toFixed(4)])]); }
+cargar(); reporte();
 </script>
 </body>
 </html>
