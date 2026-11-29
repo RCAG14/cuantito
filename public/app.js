@@ -190,7 +190,7 @@
       masInfo,
       h("div", {}, h("h3", { class: "h2s", style: "margin-top:0", text: "Fuentes" }),
         fuentes.length ? h("ul", { class: "fuentes" }, fuentes.map((f) => h("li", {}, h("a", { href: f.url, target: "_blank", rel: "noopener noreferrer nofollow", text: f.tienda || new URL(f.url).hostname }), h("span", { text: (f.precio ? `${f.moneda || ""} ${fmt(f.precio)}` : "") + (f.tipo === "local" ? " · local" : f.tipo === "parecido" ? " · parecido" : "") + (f.exacto || f.tipo === "parecido" ? "" : " · equivalente") })))) : h("p", { class: "mut small", text: "No se encontraron páginas con el precio de este modelo exacto: los valores son una estimación." }),
-        h("p", { class: "mut small", text: `Consultado: ${cuando} · Es una estimación con fuentes, no una garantía de venta.` })),
+        h("p", { class: "mut small", text: `Consultado: ${cuando}${r.reutilizado ? " (precios guardados de una consulta reciente)" : ""} · Es una estimación con fuentes, no una garantía de venta.` })),
       h("div", { class: "acts" },
         h("a", { class: "btn btn-primary", href: mkUrl(r.busqueda || [r.marca, r.producto].filter(Boolean).join(" ")), target: "_blank", rel: "noopener noreferrer" }, "Buscar en Marketplace"),
         h("button", { class: "btn btn-ghost", type: "button", onclick: () => navigator.clipboard.writeText(resumen).then(() => toast("Resumen copiado"), () => toast(resumen, 6000)) }, "Copiar resumen"),
