@@ -119,7 +119,7 @@
     timer = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); $("#progS").textContent = s + " s"; if (s % 5 === 0) $("#progT").textContent = PASOS[Math.min(++i, PASOS.length - 1)]; }, 1000);
     const aj = LS.get("ajustes", {});
     try {
-      const d = await api("/cotizar", { method: "POST", signal: ctl.signal, body: JSON.stringify({ images: S.fotos, params: { estado: S.estado, detalles: [...S.det], notas: nota, ciudad: aj.ciudad || "La Paz", tc: aj.tc || 12.5 } }) });
+      const d = await api("/cotizar", { method: "POST", signal: ctl.signal, body: JSON.stringify({ images: S.fotos, params: { estado: S.estado, detalles: [...S.det], notas: nota, vistos: ($("#inVistos").value.match(/\d+(?:[.,]\d+)?/g) || []).map((x) => Number(x.replace(",", "."))), ciudad: aj.ciudad || "La Paz", tc: aj.tc || 12.5 } }) });
       const r = JSON.parse(d.text);
       if (d.noCotizable) { mostrarNoCot(r); return; }
       ME.usadas++; pintarCupo();
@@ -143,19 +143,21 @@
   function valorar(it) {
     const r = it.r;
     const nuevo = medio(r.precio_nuevo_bs), repo = medio(r.puesto_en_bolivia_bs);
-    const base = nuevo && repo ? nuevo * 0.75 + repo * 0.25 : nuevo || repo;
+    const sim = medio(r.similares_bs);
+    const base = nuevo && repo ? nuevo * 0.75 + repo * 0.25 : nuevo || repo || sim;
     const f = (ESTADOS.find((e) => e[0] === it.estado) || ESTADOS[0])[2];
     const desc = Math.min(0.6, it.det.reduce((a, k) => a + ((DETALLES.find((d) => d[0] === k) || [0, 0, 0])[2] / 100), 0));
     const valor = r10(base * f * (1 - desc));
-    return { valor, rapida: r10(valor * 0.85), alto: r10(valor * 1.15), nuevo, repo, local: medio(r.marketplace_bs) };
+    return { valor, rapida: r10(valor * 0.85), alto: r10(valor * 1.15), nuevo, repo, local: medio(r.marketplace_bs), sim, simMin: num((r.similares_bs || {}).min) };
   }
   const NIVEL = { alta: ["Confianza alta", "pill-alta"], media: ["Confianza media", "pill-med"], baja: ["Confianza baja", "pill-baja"] };
   function veredicto(piden, v) {
     if (!piden || !v.valor) return null;
+    const ref = v.simMin ? ` Parecidos de otras marcas se consiguen desde ${bs(v.simMin)}.` : "";
     if (piden < v.valor * 0.5) return ["ojo", `Te piden ${bs(piden)}: demasiado barato. Revisa que funcione, que sea original y que no sea robado antes de pagar.`];
     if (piden <= v.rapida) return ["ganga", `Te piden ${bs(piden)}: está por debajo de la venta rápida. Buen precio.`];
-    if (piden <= v.alto) return ["justo", `Te piden ${bs(piden)}: está dentro de un precio justo.`];
-    return ["caro", `Te piden ${bs(piden)}: está caro. Puedes regatear hacia ${bs(v.valor)}.`];
+    if (piden <= v.alto) return ["justo", `Te piden ${bs(piden)}: está dentro de un precio justo.` + ref];
+    return ["caro", `Te piden ${bs(piden)}: está caro, unos ${bs(piden - v.valor)} por encima de lo justo. Puedes regatear hacia ${bs(v.valor)}.` + ref];
   }
   const mkUrl = (q) => `https://www.facebook.com/marketplace/lapaz/search?query=${encodeURIComponent(q)}`;
   function mostrarRes(it) {
@@ -176,11 +178,13 @@
         og.min || og.usd_min ? fila(`Internacional${og.pais ? " · " + og.pais : ""}${og.tienda ? " (" + og.tienda + ")" : ""}`, og.usd_min ? `US$ ${fmt(og.usd_min)}${og.usd_max && og.usd_max !== og.usd_min ? "–" + fmt(og.usd_max) : ""}` : `${og.moneda || ""} ${fmt(og.min)}${og.max && og.max !== og.min ? "–" + fmt(og.max) : ""}`) : null,
         rng(r.puesto_en_bolivia_bs) ? fila("Traerlo a Bolivia (compra + flete + impuestos)", rng(r.puesto_en_bolivia_bs)) : null,
         rng(r.precio_nuevo_bs) ? fila("Nuevo en Bolivia", rng(r.precio_nuevo_bs)) : null,
-        rng(r.marketplace_bs) ? fila("Avisos locales", rng(r.marketplace_bs)) : fila("Avisos locales", "Sin comparables locales suficientes")),
+        rng(r.marketplace_bs) ? fila("Mismo modelo en avisos locales", rng(r.marketplace_bs)) : fila("Mismo modelo en avisos locales", "No se encontró"),
+        rng(r.similares_bs) ? fila("Parecidos en Bolivia (otras marcas)", rng(r.similares_bs)) : null),
+      r.comparacion ? h("p", { class: "verd justo", text: r.comparacion }) : null,
       og.razon ? h("p", { class: "mut small", text: "Por qué ese mercado: " + og.razon }) : null,
       r.alerta ? h("p", { class: "note", text: r.alerta }) : null,
       h("div", {}, h("h3", { class: "h2s", style: "margin-top:0", text: "Fuentes" }),
-        fuentes.length ? h("ul", { class: "fuentes" }, fuentes.map((f) => h("li", {}, h("a", { href: f.url, target: "_blank", rel: "noopener noreferrer nofollow", text: f.tienda || new URL(f.url).hostname }), h("span", { text: (f.precio ? `${f.moneda || ""} ${fmt(f.precio)}` : "") + (f.tipo === "local" ? " · local" : "") + (f.exacto ? "" : " · equivalente") })))) : h("p", { class: "mut small", text: "No se encontraron páginas con el precio de este modelo exacto: los valores son una estimación." }),
+        fuentes.length ? h("ul", { class: "fuentes" }, fuentes.map((f) => h("li", {}, h("a", { href: f.url, target: "_blank", rel: "noopener noreferrer nofollow", text: f.tienda || new URL(f.url).hostname }), h("span", { text: (f.precio ? `${f.moneda || ""} ${fmt(f.precio)}` : "") + (f.tipo === "local" ? " · local" : f.tipo === "parecido" ? " · parecido" : "") + (f.exacto || f.tipo === "parecido" ? "" : " · equivalente") })))) : h("p", { class: "mut small", text: "No se encontraron páginas con el precio de este modelo exacto: los valores son una estimación." }),
         h("p", { class: "mut small", text: `Consultado: ${cuando} · Es una estimación con fuentes, no una garantía de venta.` })),
       h("div", { class: "acts" },
         h("a", { class: "btn btn-primary", href: mkUrl(r.busqueda || [r.marca, r.producto].filter(Boolean).join(" ")), target: "_blank", rel: "noopener noreferrer" }, "Buscar en Marketplace"),

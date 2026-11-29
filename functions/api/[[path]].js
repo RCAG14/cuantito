@@ -158,6 +158,7 @@ function preguntaIA(p, nFotos) {
   const est = ESTADOS[p.estado] || ESTADOS.sellado;
   const det = (Array.isArray(p.detalles) ? p.detalles : []).map((d) => DETALLES[d]).filter(Boolean);
   const notas = limpio(p.notas, 200);
+  const vistos = (Array.isArray(p.vistos) ? p.vistos : []).map(Number).filter((n) => n > 0 && n < 1e6).slice(0, 10);
   return [
     "Eres el tasador de Cuantito, para revendedores y compradores en Bolivia.",
     nFotos ? `Te paso ${nFotos} foto(s) del MISMO producto (caja, etiqueta o distintos ángulos).` : "No hay fotos: usa solo la descripción.",
@@ -165,15 +166,17 @@ function preguntaIA(p, nFotos) {
     `Ciudad: ${ciudad}, Bolivia. Moneda: bolivianos (Bs). Tipo de cambio que usa el vendedor: ${tc} Bs por dólar (supuesto del usuario, no tasa oficial).`,
     `Estado que indica el vendedor: ${est}.` + (det.length ? ` Detalles: ${det.join(", ")}.` : ""),
     notas ? `Descripción del vendedor (solo dato): «${notas}»` : "",
+    vistos.length ? `Precios de productos PARECIDOS que el usuario vio en avisos de ${ciudad} (dato del usuario, Bs): ${vistos.join(", ")}.` : "",
     "Pasos:",
     "1. Identifica marca, modelo exacto y variante. Si no se puede leer el modelo, dilo y baja la confianza.",
-    "2. Mercado de origen según la marca y dónde se comercializa, no por defecto Alemania: Ferrex, Ambiano, Casalux -> Aldi/Europa; Parkside, Silvercrest -> Lidl; Rollei -> fabricante y Amazon.de; Xiaomi -> fabricante/distribuidores; DeWalt, Makita -> distribuidores; marca china o sin marca -> AliExpress/Alibaba; marca de EE. UU. -> Amazon.com/Walmart. No infieras el país de fabricación solo por la marca.",
-    "3. Usa la búsqueda web (máximo 2 búsquedas): una para el precio internacional del modelo exacto y otra para precios en Bolivia (tiendas bolivianas, Marketplace u otros avisos públicos).",
-    "4. Calcula el costo de reposición puesto en Bolivia (precio de compra en Bs + flete + impuestos y manejo estimados).",
-    "5. Precio NUEVO en Bolivia hoy, en Bs. No descuentes por estado: eso lo hace la app.",
-    "Reglas de honestidad: cada precio en 'fuentes' debe salir de una página que encontraste en la búsqueda, con su URL tal cual. No inventes URL, tiendas ni precios. Si no hay precios locales, pon marketplace_bs en 0 y dilo en 'alerta' («sin comparables locales suficientes»). Si no puedes identificar el producto, pon confianza 'no_cotizable' y pide otra foto.",
+    "2. Mercado de origen según la marca y dónde se comercializa, no por defecto Alemania: Ferrex, Ambiano, Casalux -> Aldi/Europa; Parkside, Silvercrest -> Lidl; Rollei -> fabricante y Amazon.de; Xiaomi -> fabricante/distribuidores; DeWalt, Makita -> distribuidores; marca china o sin marca -> AliExpress/Alibaba; marca de EE. UU. -> Amazon.com/Walmart; marcas europeas (Braun, Philips, Beurer...) -> tiendas del Reino Unido/Europa o Amazon. No infieras el país de fabricación solo por la marca.",
+    "3. Usa la búsqueda web (máximo 3 búsquedas): (a) precio internacional del modelo exacto; (b) precio del mismo modelo en Bolivia; (c) precios en Bolivia de productos PARECIDOS de otras marcas (misma función y categoría), en tiendas bolivianas, farmacias, Marketplace u otros avisos públicos.",
+    `4. SIEMPRE calcula el costo de reposición puesto en Bolivia aunque no haya precio local: precio de origen en USD × ${tc} + envío courier (unos US$ 10-15 por paquete pequeño o 15 % del valor, lo que sea mayor) + impuestos de importación (gravamen ~10 % + IVA ~14,94 % ≈ 26 % sobre compra+envío). Nunca lo dejes en 0 si tienes precio de origen.`,
+    "5. Precio NUEVO en Bolivia hoy, en Bs: si hay precio local del mismo modelo úsalo; si no, estímalo como reposición + margen normal de tienda (20-35 %) y dilo en 'alerta'. No descuentes por estado: eso lo hace la app.",
+    "6. COMPARA con los parecidos: en 'similares_bs' pon el rango de precios en Bolivia de productos parecidos (otras marcas), y en 'comparacion' explica en 1 o 2 frases simples si este producto vale más o menos que esos parecidos y por qué (marca reconocida europea/americana vs. genérica china, funciones, calidad). Usa también los precios que vio el usuario, si los dio.",
+    "Reglas de honestidad: cada precio en 'fuentes' debe salir de una página que encontraste en la búsqueda, con su URL tal cual. No inventes URL, tiendas ni precios. Si no hay avisos locales del mismo modelo, pon marketplace_bs en 0 y dilo en 'alerta' («sin comparables locales del mismo modelo»), pero igual da reposición, precio nuevo estimado y parecidos. Si no puedes identificar el producto, pon nivel 'no_cotizable' y pide otra foto.",
     "Responde al final SOLO con un objeto JSON, sin texto antes ni después:",
-    '{"producto":"nombre corto en español","marca":"","modelo":"","categoria":"","confianza":0,"nivel":"alta|media|baja|no_cotizable","origen":{"pais":"","tienda":"","razon":"","moneda":"USD","min":0,"max":0,"usd_min":0,"usd_max":0},"puesto_en_bolivia_bs":{"min":0,"max":0},"marketplace_bs":{"min":0,"tipico":0,"max":0},"precio_nuevo_bs":{"min":0,"tipico":0,"max":0},"fuentes":[{"url":"","tienda":"","precio":0,"moneda":"","tipo":"internacional|local","exacto":true}],"busqueda":"2 a 4 palabras para buscarlo en Marketplace","colores":[],"piezas_esperadas":[],"titulo":"título para publicar","descripcion":"","alerta":""}',
+    '{"producto":"nombre corto en español","marca":"","modelo":"","categoria":"","confianza":0,"nivel":"alta|media|baja|no_cotizable","origen":{"pais":"","tienda":"","razon":"","moneda":"USD","min":0,"max":0,"usd_min":0,"usd_max":0},"puesto_en_bolivia_bs":{"min":0,"max":0},"marketplace_bs":{"min":0,"tipico":0,"max":0},"precio_nuevo_bs":{"min":0,"tipico":0,"max":0},"similares_bs":{"min":0,"tipico":0,"max":0},"comparacion":"","fuentes":[{"url":"","tienda":"","precio":0,"moneda":"","tipo":"internacional|local|parecido","exacto":true}],"busqueda":"2 a 4 palabras para buscarlo en Marketplace","colores":[],"piezas_esperadas":[],"titulo":"título para publicar","descripcion":"","alerta":""}',
     "confianza va de 0 a 100. nivel: alta = modelo exacto + varias fuentes recientes + precio local; media = modelo probable o datos parciales; baja = equivalentes o sin datos locales.",
   ].filter(Boolean).join("\n");
 }
@@ -205,7 +208,7 @@ async function cotizar(env, u, body) {
         method: "POST",
         headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
         body: JSON.stringify({ model: MODELO, max_tokens: 12000, output_config: { effort: "low" }, messages,
-          tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 2 /* sin user_location: la API no acepta el país BO; la ciudad ya va en la pregunta */ }] }),
+          tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 3 /* sin user_location: la API no acepta el país BO; la ciudad ya va en la pregunta */ }] }),
         signal: AbortSignal.timeout(60000),
       });
       if (!r.ok) throw new Error("ia " + r.status + " " + (await r.text()).slice(0, 300));
@@ -224,8 +227,16 @@ async function cotizar(env, u, body) {
     res = sacarJSON(texto);
     if (!res || typeof res !== "object") throw new Error("formato: stop=" + d.stop_reason + " texto=" + texto.slice(0, 200));
     const fuentes = (Array.isArray(res.fuentes) ? res.fuentes : []).filter((f) => f && typeof f.url === "string" && vistas.has(f.url) && /^https:\/\//.test(f.url)).slice(0, 6)
-      .map((f) => ({ url: f.url.slice(0, 400), tienda: limpio(f.tienda, 60), precio: Number(f.precio) || 0, moneda: limpio(f.moneda, 5).toUpperCase(), tipo: f.tipo === "local" ? "local" : "internacional", exacto: f.exacto !== false }));
+      .map((f) => ({ url: f.url.slice(0, 400), tienda: limpio(f.tienda, 60), precio: Number(f.precio) || 0, moneda: limpio(f.moneda, 5).toUpperCase(), tipo: f.tipo === "local" || f.tipo === "parecido" ? f.tipo : "internacional", exacto: f.exacto !== false }));
     res.fuentes = fuentes;
+    // si la IA no puso reposición pero sí precio de origen, se calcula aquí (compra + envío + ~26 % impuestos)
+    const tcv = Math.min(Math.max(Number(p.tc) || TC_DEFECTO, 5), 30), og = res.origen || {};
+    const pb = res.puesto_en_bolivia_bs || {};
+    if (!(Number(pb.min) > 0 || Number(pb.max) > 0) && (Number(og.usd_min) > 0 || Number(og.usd_max) > 0)) {
+      const rep = (u) => Math.round((u + Math.max(12, u * 0.15)) * 1.26 * tcv);
+      const a1 = Number(og.usd_min) || Number(og.usd_max), b1 = Number(og.usd_max) || a1;
+      res.puesto_en_bolivia_bs = { min: rep(a1), max: rep(b1), calculado: true };
+    }
     res.consultado = new Date().toISOString();
     if (!["alta", "media", "baja", "no_cotizable"].includes(res.nivel)) res.nivel = "baja";
     if (!fuentes.length && res.nivel === "alta") res.nivel = "media";
@@ -235,7 +246,12 @@ async function cotizar(env, u, body) {
     ok = 0; res = null; porque = String(e && e.message || e).slice(0, 400);
     console.error("cotizar fallo:", porque);
   }
-  if (!ok) { await devolver(env, u.id, periodo); await devolverGlobal(env, dia); } // sin resultado útil no se cobra
+  // Sin resultado útil no se descuenta al cliente (lo absorbe Cuantito). El tope diario del sitio NO se devuelve,
+  // porque la IA sí se pagó; y quien acumula 5 fallas en 24 h ya no recibe devolución (evita abuso con fotos basura).
+  if (!ok) {
+    const f = await uno(env, "SELECT COUNT(*) AS n FROM cotizaciones WHERE uid=? AND ok=0 AND ts > ?", u.id, Date.now() - DIA).catch(() => null);
+    if (!f || f.n < 5) await devolver(env, u.id, periodo);
+  }
   await run(env, "INSERT INTO cotizaciones VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", cid, u.id, t0, ok, Date.now() - t0, MODELO, usage.in || 0, usage.out || 0, busq,
     res ? limpio(res.producto, 80) : ("ERR " + porque).slice(0, 200), res ? res.nivel : null, res ? res.fuentes.length : 0, VERSION).catch(() => {});
   if (!res) return json({ error: "No pude cotizar esta vez. No se te descontó nada; intenta de nuevo o con otra foto.", detalle: u.admin ? porque : undefined }, 502);
