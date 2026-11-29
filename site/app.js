@@ -131,6 +131,7 @@
       if (e.name === "AbortError") toast("Cotización cancelada. No se te descontó.");
       else if (e.status === 429) sinCupo(e.message);
       else if (e.status === 401) { verAuth(); toast("Tu sesión terminó. Entra de nuevo."); }
+      else if (e.status === 503) porWhatsApp(nota);
       else $("#cErr").textContent = e.message;
     } finally { clearInterval(timer); $("#prog").hidden = true; ctl = null; }
   }
@@ -201,6 +202,16 @@
     $("#histBox").hidden = !hist.length || !$("#res").hidden;
     $("#hist").replaceChildren(...hist.slice(0, 10).map((it) => h("li", {}, h("button", { type: "button", onclick: () => mostrarRes(it) },
       it.thumb ? h("img", { src: it.thumb, alt: "" }) : h("img", { alt: "" }), h("span", { class: "grow" }, h("b", { text: it.r.producto }), h("span", { class: "mut small", text: new Date(it.t).toLocaleDateString("es-BO") })), h("b", { text: bs(valorar(it).valor) })))));
+  }
+
+  /* ---------- mientras la IA no está activada: cotización por WhatsApp ---------- */
+  function porWhatsApp(nota) {
+    const est = (ESTADOS.find((e) => e[0] === S.estado) || ESTADOS[0])[1];
+    const txt = `Hola Cuantito, quiero cotizar: ${nota || "(te mando la foto)"} · Estado: ${est}` + ($("#inPiden").value ? ` · Me piden Bs ${$("#inPiden").value}` : "");
+    hoja(h("h2", { id: "ovT", text: "Te cotizamos por WhatsApp" }),
+      h("p", { text: "Estamos en lanzamiento: por ahora la cotización la hace nuestro equipo. Manda la foto por WhatsApp y te respondemos con el valor y sus fuentes." }),
+      h("p", { class: "mut small", text: "No se te descontó ninguna cotización." }),
+      h("a", { class: "btn btn-primary", href: `https://wa.me/${(CONF.wa ? "591" + String(CONF.wa).replace(/\D/g, "") : "59164047012")}?text=${encodeURIComponent(txt)}`, target: "_blank", rel: "noopener" }, "Abrir WhatsApp y mandar la foto"));
   }
 
   /* ---------- planes, pago y cuenta ---------- */
