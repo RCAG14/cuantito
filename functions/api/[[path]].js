@@ -7,10 +7,10 @@ const TC_DEFECTO = 12.5;
 /* Planes (manual maestro 28-nov-2026). Las claves viejas se traducen: prueba -> gratis, cot -> personal. */
 const PLANES = {
   gratis: { n: "Gratis", precio: 0, lim: 3, periodo: "semana", com: 0 },
-  personal: { n: "Personal", precio: 29, lim: 20, dias: 30, com: 10 },
-  pro: { n: "Cotizador Pro", precio: 59, lim: 60, dias: 30, com: 20 },
-  emp: { n: "Emprendedor", precio: 119, lim: 150, dias: 30, com: 50 },
-  neg: { n: "Negocio + Live", precio: 249, lim: 300, dias: 30, com: 80 },
+  personal: { n: "Personal", precio: 40, lim: 20, dias: 30, com: 10 },
+  pro: { n: "Cotizador Pro", precio: 70, lim: 60, dias: 30, com: 20 },
+  emp: { n: "Emprendedor", precio: 140, lim: 150, dias: 30, com: 50 },
+  neg: { n: "Negocio + Live", precio: 290, lim: 300, dias: 30, com: 80 },
 };
 const VIEJOS = { prueba: "gratis", cot: "personal" };
 const planDe = (k) => PLANES[VIEJOS[k] || k] ? (VIEJOS[k] || k) : "gratis";

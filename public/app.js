@@ -27,9 +27,9 @@
   const ESTADOS = [["sellado", "Nuevo sellado", 1], ["abierta", "Caja abierta", 0.9], ["comonuevo", "Como nuevo", 0.8], ["muybueno", "Muy bueno", 0.7], ["detalles", "Con detalles", 0.55], ["repuestos", "Para repuestos", 0.25]];
   const DETALLES = [["pieza", "Falta una pieza", 8], ["caja", "Sin caja original", 5], ["rayones", "Rayones o golpes", 10], ["roto", "Roto o quebrado", 30], ["noenciende", "No enciende o sin probar", 35], ["manual", "Sin manual", 2]];
   const TIPOS = [
-    { k: "personal", t: "Uso personal", d: "Saber si te están cobrando de más antes de comprar.", p: "Gratis para empezar · Personal 29 Bs" },
-    { k: "emprendimiento", t: "Emprendimiento", d: "Vendes en lives, Marketplace o cajas y quieres poner buen precio.", p: "Gratis para empezar · Emprendedor 119 Bs" },
-    { k: "negocio", t: "Negocio", d: "Tienda con vendedores, lotes y reportes.", p: "Gratis para empezar · Negocio 249 Bs" },
+    { k: "personal", t: "Uso personal", d: "Saber si te están cobrando de más antes de comprar.", p: "Gratis para empezar · Personal 40 Bs" },
+    { k: "emprendimiento", t: "Emprendimiento", d: "Vendes en lives, Marketplace o cajas y quieres poner buen precio.", p: "Gratis para empezar · Emprendedor 140 Bs" },
+    { k: "negocio", t: "Negocio", d: "Tienda con vendedores, lotes y reportes.", p: "Gratis para empezar · Negocio 290 Bs" },
   ];
   let ME = null, CONF = {};
   const S = { fotos: [], estado: "sellado", det: new Set() };

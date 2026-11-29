@@ -144,9 +144,9 @@
 
   /* ---------- tipos de uso y planes ---------- */
   const TIPOS = [
-    { k: "personal", plan: "personal", t: "Uso personal", d: "Para saber si te están cobrando de más antes de comprar. Foto, valor y fuentes.", p: "29 Bs al mes · 20 cotizaciones (Pro: 59 Bs · 60)" },
-    { k: "emprendimiento", plan: "emp", t: "Emprendimiento", d: "Vendes en lives, Marketplace o cajas: cotizar, inventario, catálogo y Excel.", p: "119 Bs al mes · 150 cotizaciones" },
-    { k: "negocio", plan: "neg", t: "Negocio", d: "Tienda con vendedores: todo lo anterior más equipo y reportes.", p: "249 Bs al mes · 300 cotizaciones" },
+    { k: "personal", plan: "personal", t: "Uso personal", d: "Para saber si te están cobrando de más antes de comprar. Foto, valor y fuentes.", p: "40 Bs al mes · 20 cotizaciones (Pro: 59 Bs · 60)" },
+    { k: "emprendimiento", plan: "emp", t: "Emprendimiento", d: "Vendes en lives, Marketplace o cajas: cotizar, inventario, catálogo y Excel.", p: "140 Bs al mes · 150 cotizaciones" },
+    { k: "negocio", plan: "neg", t: "Negocio", d: "Tienda con vendedores: todo lo anterior más equipo y reportes.", p: "290 Bs al mes · 300 cotizaciones" },
   ];
   const tipoDe = (plan) => TIPOS.find((x) => x.plan === plan);
   function tarjetasTipo(sel, alElegir, actual) {
@@ -189,7 +189,7 @@
       tarjetasTipo(me.tipo, async (x) => {
         ov.remove();
         try { const r = await api("/perfil", { method: "POST", body: JSON.stringify({ tipo: me.plan === "gratis" ? x.k : undefined, pedido: x.plan }) }); C.me = r.me; } catch (e) {}
-        if (x.plan === "neg") { const conf = await confP; modal(el("h2", { text: "Plan Negocio + Live" }), el("p", { text: "249 Bs al mes, 300 cotizaciones. Lo activamos contigo para configurar tu equipo y el lector del live." }), el("a", { class: "cq-b", href: `https://wa.me/591${conf.wa}?text=${encodeURIComponent("Hola, quiero el plan Negocio de Cuantito para " + me.negocio)}`, target: "_blank", rel: "noopener", style: "text-align:center;text-decoration:none" }, "Escribir por WhatsApp")); return; }
+        if (x.plan === "neg") { const conf = await confP; modal(el("h2", { text: "Plan Negocio + Live" }), el("p", { text: "290 Bs al mes, 300 cotizaciones. Lo activamos contigo para configurar tu equipo y el lector del live." }), el("a", { class: "cq-b", href: `https://wa.me/591${conf.wa}?text=${encodeURIComponent("Hola, quiero el plan Negocio de Cuantito para " + me.negocio)}`, target: "_blank", rel: "noopener", style: "text-align:center;text-decoration:none" }, "Escribir por WhatsApp")); return; }
         abrirPago(x.plan);
       }, actual));
   }
