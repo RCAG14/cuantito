@@ -1,5 +1,5 @@
 // Guarda la app para que abra rápido y sin señal. Los datos (/api) siempre van al servidor.
-const V = "cuantito-v2";
+const V = "cuantito-v3";
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(["/", "/app", "/cq.css", "/app.css", "/app.js", "/manifest.webmanifest", "/icons/icon-192.png"])).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", (e) => {

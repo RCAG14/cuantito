@@ -130,7 +130,7 @@
       const r = JSON.parse(d.text);
       if (d.noCotizable) { mostrarNoCot(r); return; }
       ME.usadas++; pintarCupo();
-      const item = { id: d.id || String(Date.now()), t: Date.now(), r, estado: S.estado, det: [...S.det], piden: Number($("#inPiden").value.replace(",", ".")) || 0, thumb: S.fotos[0] ? await miniatura(S.fotos[0]) : "" };
+      const item = { id: d.id || String(Date.now()), t: Date.now(), r, estado: S.estado, det: [...S.det], piden: Number($("#inPiden").value.replace(",", ".")) || 0, thumb: S.fotos[0] ? await miniatura(S.fotos[0]) : "", foto: S.fotos[0] ? await miniatura(S.fotos[0], 420) : "" };
       const hist = LS.get("hist", []); hist.unshift(item); LS.set("hist", hist.slice(0, 30));
       mostrarRes(item);
     } catch (e) {
@@ -142,7 +142,7 @@
       else $("#cErr").textContent = e.message;
     } finally { clearInterval(timer); $("#prog").hidden = true; ctl = null; }
   }
-  function miniatura(d) { return new Promise((res) => { const im = new Image(); im.onload = () => { const c = document.createElement("canvas"); c.width = c.height = 96; const k = Math.max(96 / im.width, 96 / im.height); c.getContext("2d").drawImage(im, (96 - im.width * k) / 2, (96 - im.height * k) / 2, im.width * k, im.height * k); res(c.toDataURL("image/jpeg", 0.7)); }; im.onerror = () => res(""); im.src = d; }); }
+  function miniatura(d, L = 96) { return new Promise((res) => { const im = new Image(); im.onload = () => { const c = document.createElement("canvas"); c.width = c.height = L; const k = Math.max(L / im.width, L / im.height); c.getContext("2d").drawImage(im, (L - im.width * k) / 2, (L - im.height * k) / 2, im.width * k, im.height * k); res(c.toDataURL("image/jpeg", L > 96 ? 0.78 : 0.7)); }; im.onerror = () => res(""); im.src = d; }); }
 
   /* ---------- la cuenta del valor (manual maestro, sección 7) ---------- */
   const num = (v) => { const n = Number(v); return isFinite(n) && n > 0 ? n : 0; };
@@ -192,8 +192,12 @@
       r.alerta ? h("p", { class: "note", text: r.alerta }) : null);
     $("#res").replaceChildren(h("article", { class: "card rc" },
       h("div", { class: "rhead" }, h("div", {}, h("h2", { text: r.producto || "Producto" }), h("p", { class: "sub", text: [r.marca, r.modelo, est].filter(Boolean).join(" · ") })), h("span", { class: "pill " + nv[1], text: nv[0] })),
-      ver ? h("div", { class: "piden " + ver[0] }, h("small", { text: "TE ESTÁN PIDIENDO" }), h("div", { class: "piden-r" }, h("b", { text: bs(it.piden) }), h("span", { class: "etq", text: ETQ[ver[0]] })), h("p", { text: ver[1] })) : null,
-      v.valor ? h("div", { class: "big" }, h("small", { text: "Valor estimado en Bolivia" }), h("b", { text: bs(v.valor) })) : h("p", { class: "note", text: "No hay datos suficientes para dar un valor." }),
+      h("div", { class: "rhero" + (it.foto || it.thumb ? "" : " sinfoto") },
+        h("div", { class: "rinfo" },
+          ver ? h("div", { class: "piden " + ver[0] }, h("small", { text: "TE ESTÁN PIDIENDO" }), h("div", { class: "piden-r" }, h("b", { text: bs(it.piden) }), h("span", { class: "etq", text: ETQ[ver[0]] }))) : null,
+          v.valor ? h("div", { class: "big" }, h("small", { text: "Valor estimado en Bolivia" }), h("b", { class: "cuenta", "data-n": String(v.valor), text: bs(v.valor) })) : h("p", { class: "note", text: "No hay datos suficientes para dar un valor." })),
+        it.foto || it.thumb ? h("figure", { class: "rfoto" }, h("img", { src: it.foto || it.thumb, alt: "Tu foto de " + (r.producto || "el producto") }), h("span", { class: "scan1", "aria-hidden": "true" })) : null),
+      ver ? h("p", { class: "verd " + ver[0], text: ver[1] }) : null,
       v.valor ? h("div", { class: "g3" }, h("div", {}, h("small", { text: "Venta rápida" }), h("b", { text: bs(v.rapida) })), h("div", {}, h("small", { text: "Rango alto" }), h("b", { text: bs(v.alto) })), h("div", {}, h("small", { text: "Reponerlo" }), h("b", { text: v.repo ? bs(v.repo) : "—" }))) : null,
       benef.length ? h("div", { class: "benef" }, h("small", { text: r.marca ? `LO BUENO DE ${String(r.marca).toUpperCase()}` : "LO BUENO DE ESTE PRODUCTO" }), h("div", { class: "tags" }, benef.map((b) => h("span", { class: "tag", text: "✓ " + b })))) : null,
       r.comparacion ? h("p", { class: "verd justo", text: r.comparacion }) : null,
@@ -204,8 +208,10 @@
       h("div", { class: "acts" },
         h("a", { class: "btn btn-primary", href: mkUrl(r.busqueda || [r.marca, r.producto].filter(Boolean).join(" ")), target: "_blank", rel: "noopener noreferrer" }, "Buscar en Marketplace"),
         h("button", { class: "btn btn-ghost", type: "button", onclick: () => navigator.clipboard.writeText(resumen).then(() => toast("Resumen copiado"), () => toast(resumen, 6000)) }, "Copiar resumen"),
-        h("button", { class: "btn btn-ghost", type: "button", onclick: nueva }, "Cotizar otro producto"))));
+        h("button", { class: "btn btn-ghost", type: "button", onclick: nueva }, "Cotizar otro producto"),
+        h("button", { class: "btn btn-ghost", type: "button", onclick: verHistorial }, "Ver mi historial"))));
     $("#formCot").hidden = true; $("#res").hidden = false; $("#histBox").hidden = true;
+    contar($("#res .cuenta"));
     $("#res").scrollIntoView({ block: "start" });
   }
   function mostrarNoCot(r) {
@@ -222,12 +228,32 @@
     for (const id of ["inNota", "inPiden", "inVistos"]) { const e = $("#" + id); if (e) e.value = ""; }
     $("#res").replaceChildren(); $("#res").hidden = true; $("#hist").replaceChildren(); $("#histBox").hidden = true; $("#formCot").hidden = false;
   }
+  // El número grande sube desde 0 (efecto de impacto al mostrar el valor).
+  function contar(el) {
+    if (!el || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const fin = Number(el.dataset.n) || 0, t0 = performance.now(), dur = 900;
+    const paso = (t) => { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); el.textContent = bs(Math.round(fin * e)); if (k < 1) requestAnimationFrame(paso); else { el.textContent = bs(fin); el.classList.add("golpe"); } };
+    requestAnimationFrame(paso);
+  }
+  const ETQH = { ganga: "Barato", justo: "En su precio", caro: "Caro", ojo: "Demasiado barato" };
+  // Historial de lo buscado: se puede ver y volver a abrir. Descargar o pasar a inventario es de los planes de negocio.
   function pintarHist() {
     const hist = LS.get("hist", []);
     $("#histBox").hidden = !hist.length || !$("#res").hidden;
-    $("#hist").replaceChildren(...hist.slice(0, 10).map((it) => h("li", {}, h("button", { type: "button", onclick: () => mostrarRes(it) },
-      it.thumb ? h("img", { src: it.thumb, alt: "" }) : h("img", { alt: "" }), h("span", { class: "grow" }, h("b", { text: it.r.producto }), h("span", { class: "mut small", text: new Date(it.t).toLocaleDateString("es-BO") })), h("b", { text: bs(valorar(it).valor) })))));
+    const negocio = ["emp", "neg"].includes(ME && ME.plan) || (ME && ME.admin);
+    $("#histN").textContent = hist.length ? `${hist.length} producto${hist.length === 1 ? "" : "s"}` : "";
+    $("#hist").replaceChildren(...hist.map((it, i) => { const v = valorar(it), ver = veredicto(it.piden, v);
+      return h("li", { style: `--i:${Math.min(i, 12)}` }, h("button", { type: "button", onclick: () => mostrarRes(it) },
+        it.thumb ? h("img", { src: it.thumb, alt: "" }) : h("span", { class: "sinimg", "aria-hidden": "true" }, "?"),
+        h("span", { class: "grow" }, h("b", { text: it.r.producto || "Producto" }), h("span", { class: "mut small", text: new Date(it.t).toLocaleDateString("es-BO", { day: "numeric", month: "short" }) + (it.piden ? ` · te pedían ${bs(it.piden)}` : "") })),
+        h("span", { class: "hv" }, h("b", { text: v.valor ? bs(v.valor) : "—" }), ver ? h("span", { class: "hchip " + ver[0], text: ETQH[ver[0]] }) : null))); }));
+    $("#histMas").replaceChildren(negocio
+      ? h("a", { class: "btn btn-ghost", href: "/negocio" }, "Pasar a inventario o descargar")
+      : h("div", { class: "lock" }, h("span", { class: "lock-ic", "aria-hidden": "true", text: "🔒" }),
+          h("div", {}, h("b", { text: "Descargar en Excel o pasar a tu inventario" }), h("span", { class: "mut small", text: "Disponible en los planes Emprendedor y Negocio." })),
+          h("button", { class: "btn btn-primary btn-sm", type: "button", onclick: planes }, "Mejorar plan")));
   }
+  function verHistorial() { $("#res").hidden = true; $("#formCot").hidden = false; pintarHist(); $("#histBox").hidden = false; $("#histBox").scrollIntoView({ block: "start", behavior: "smooth" }); }
 
   /* ---------- mientras la IA no está activada: cotización por WhatsApp ---------- */
   function porWhatsApp(nota) {
@@ -285,6 +311,13 @@
       h("button", { class: "btn btn-ghost", type: "button", onclick: async () => { await api("/logout", { method: "POST" }).catch(() => {}); ME = null; limpiarPantalla(); cerrarHoja(); verAuth(); } }, "Salir de mi cuenta"));
   });
 
+  // Efecto gota al tocar botones y opciones
+  document.addEventListener("pointerdown", (ev) => {
+    const t = ev.target.closest(".btn,.tipo,.chips button,.hist li button,.tabs button"); if (!t) return;
+    const r = t.getBoundingClientRect(), s = Math.max(r.width, r.height) * 2, d = document.createElement("span");
+    d.className = "rip"; d.style.cssText = `width:${s}px;height:${s}px;left:${ev.clientX - r.left - s / 2}px;top:${ev.clientY - r.top - s / 2}px`;
+    t.appendChild(d); setTimeout(() => d.remove(), 650);
+  });
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   arrancar();
 })();

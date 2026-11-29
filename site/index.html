@@ -15,80 +15,114 @@
 <link rel="stylesheet" href="/cq.css">
 </head>
 <body class="landing">
-<header class="top wrap">
-  <a class="logo" href="/" aria-label="Cuantito, inicio"><svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><use href="#tag"/></svg><span>cuantito<i>.</i></span></a>
-  <nav class="nav" aria-label="Principal"><a href="#como">Cómo funciona</a><a href="#planes">Planes</a><a href="/app" class="ingresar">Ingresar</a></nav>
-</header>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
   <symbol id="tag" viewBox="0 0 40 40"><mask id="mh"><rect width="40" height="40" fill="#fff"/><circle cx="12.6" cy="20" r="2.7" fill="#000"/></mask><g transform="rotate(-20 20 20)"><path d="M3.5 20 13 8.5h19.5a2 2 0 0 1 2 2v19a2 2 0 0 1-2 2H13z" fill="currentColor" mask="url(#mh)"/><text x="25" y="27" text-anchor="middle" font-family="Figtree,Arial,sans-serif" font-weight="900" font-size="16" fill="#fff">?</text></g></symbol>
+  <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.6" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/></g></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="m3 7.5 9 4.5 9-4.5M12 12v9"/></g></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s7-6.1 7-11.5a7 7 0 0 0-14 0C5 14.9 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></g></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></g></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></g></symbol>
+  <symbol id="i-store" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 9.5V20h16V9.5M3 4h18l-1.5 5.5a2.6 2.6 0 0 1-5 0 2.6 2.6 0 0 1-5 0 2.6 2.6 0 0 1-5 0z"/><path d="M10 20v-5h4v5"/></g></symbol>
+  <symbol id="i-truck" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M2 6h12v10H2zM14 10h4l4 4v2h-8z"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></g></symbol>
 </defs></svg>
 
-<main>
-<section class="hero wrap">
-  <div class="hero-txt">
-    <p class="eyebrow">Cotizador inteligente en Bolivia</p>
-    <h1>Antes de pagar, pregúntale a&nbsp;Cuantito.</h1>
-    <p class="lead">Una foto. Fuentes reales. Un rango de valor en bolivianos, según el estado del producto.</p>
-    <a class="btn btn-primary btn-lg" href="/app">Probar gratis</a>
-    <p class="fine">3 cotizaciones por semana · Sin tarjeta</p>
-  </div>
-  <a class="hero-card" href="/app#foto" aria-label="Fotografiar un producto">
-    <span class="cam" aria-hidden="true"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.6"/></svg></span>
-    <b>Fotografía un producto</b>
-    <span class="mut">o sube una captura de pantalla</span>
-    <span class="btn btn-ghost">Seleccionar imagen</span>
-  </a>
-</section>
+<div class="hero-bg">
+  <div class="wall" aria-hidden="true"><div class="row"><img src="/img/ej-rollei-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-reloj-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-akku-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-focos-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-molinillos-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-multi-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-cargador-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-luz-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-rollei-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-reloj-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-akku-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-focos-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-molinillos-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-multi-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-cargador-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-luz-1.jpg" alt="" loading="lazy" decoding="async"></div><div class="row r2"><img src="/img/ej-aplique-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-arranque-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-lampara3-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-lapiz-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-pulso-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-reloj-2.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-cargador-2.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-rollei-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-aplique-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-arranque-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-lampara3-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-lapiz-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-pulso-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-reloj-2.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-cargador-2.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-rollei-1.jpg" alt="" loading="lazy" decoding="async"></div><div class="row r3"><img src="/img/ej-luz-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-cargador-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-multi-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-molinillos-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-focos-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-akku-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-reloj-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-rollei-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-luz-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-cargador-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-multi-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-molinillos-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-focos-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-akku-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-reloj-1.jpg" alt="" loading="lazy" decoding="async"><img src="/img/ej-rollei-1.jpg" alt="" loading="lazy" decoding="async"></div></div>
+  <header class="top wrap">
+    <a class="logo" href="/" aria-label="Cuantito, inicio"><svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><use href="#tag"/></svg><span>cuantito<i>.</i></span></a>
+    <nav class="nav" aria-label="Principal"><a href="#como">Cómo funciona</a><a href="#para">Para quién</a><a href="#planes">Planes</a><a href="/app" class="btn btn-glass btn-sm ingresar">Ingresar</a></nav>
+  </header>
+  <section class="hero wrap">
+    <div class="hero-txt">
+      <p class="eyebrow rv"><span class="dot"></span>Cotizador inteligente en Bolivia</p>
+      <h1 class="rv">Antes de pagar, pregúntale a&nbsp;<em>Cuantito.</em></h1>
+      <p class="lead rv">Le sacas una foto a cualquier producto y en segundos sabes cuánto vale en Bolivia, de dónde sale ese precio y si te están cobrando de más.</p>
+      <div class="cta rv">
+        <a class="btn btn-primary btn-lg" href="/app">Probar gratis</a>
+        <a class="btn btn-glass btn-lg" href="/app#foto"><svg width="22" height="22" aria-hidden="true"><use href="#i-cam"/></svg>Fotografiar un producto</a>
+      </div>
+      <p class="fine rv">3 cotizaciones por semana · Sin tarjeta · Si falla, no se descuenta</p>
+    </div>
+    <div class="stage rv" aria-label="Ejemplo ilustrativo de una cotización">
+      <div class="phone">
+        <div class="ph-top"><span class="ph-logo"><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#tag"/></svg>cuantito.</span><span class="ph-chip">Ejemplo</span></div>
+        <p class="ph-name">Cámara de acción Rollei 4K</p>
+        <p class="ph-sub">Rollei · Caja abierta</p>
+        <div class="ph-grid">
+          <div class="ph-info">
+            <small>Te están pidiendo</small><b>Bs 450</b><span class="ph-etq">EN SU PRECIO</span>
+            <small class="mt">Valor estimado</small><b class="v">Bs 480</b>
+          </div>
+          <figure class="ph-foto"><img src="/img/ej-rollei-1.jpg" alt=""><span class="scan" aria-hidden="true"></span></figure>
+        </div>
+        <div class="ph-g3"><div><small>Venta rápida</small><b>Bs 410</b></div><div><small>Rango alto</small><b>Bs 550</b></div><div><small>Reponerlo</small><b>Bs 520</b></div></div>
+        <div class="ph-tags"><span>✓ 4K</span><span>✓ Sumergible</span><span>✓ Wi-Fi</span></div>
+      </div>
+      <span class="float f1"><svg width="18" height="18" aria-hidden="true"><use href="#i-check"/></svg>Fuentes con enlace</span>
+      <span class="float f2"><svg width="18" height="18" aria-hidden="true"><use href="#i-globe"/></svg>Precio de origen</span>
+      <span class="float f3"><svg width="18" height="18" aria-hidden="true"><use href="#i-pin"/></svg>Precios en Bolivia</span>
+      <p class="ej-nota">Ejemplo ilustrativo · no es una cotización real</p>
+    </div>
+  </section>
+</div>
 
+<main>
 <section class="pillars wrap" aria-label="Qué compara Cuantito">
-  <div><b>Origen</b><span>Precio internacional del modelo exacto, con su fuente.</span></div>
-  <div><b>Importación</b><span>Cuánto costaría traerlo: compra + flete + impuestos.</span></div>
-  <div><b>Bolivia</b><span>Precios locales cuando hay comparables públicos.</span></div>
+  <div class="pil rv"><span class="ic"><svg width="26" height="26" aria-hidden="true"><use href="#i-globe"/></svg></span><b>Origen</b><span>Precio internacional del modelo exacto, con su fuente.</span></div>
+  <div class="pil rv"><span class="ic"><svg width="26" height="26" aria-hidden="true"><use href="#i-box"/></svg></span><b>Importación</b><span>Cuánto costaría traerlo: compra + flete + impuestos.</span></div>
+  <div class="pil rv"><span class="ic"><svg width="26" height="26" aria-hidden="true"><use href="#i-pin"/></svg></span><b>Bolivia</b><span>Precios locales y parecidos de otras marcas para comparar.</span></div>
 </section>
 
 <section id="como" class="wrap sec">
-  <h2>Cómo funciona</h2>
+  <p class="kicker rv">Así de fácil</p>
+  <h2 class="rv">Cómo funciona</h2>
   <ol class="steps">
-    <li><b>Sácale una foto</b><span>A la etiqueta o al producto. También sirve una captura del live o de Marketplace.</span></li>
-    <li><b>Marca el estado</b><span>Sellado, caja abierta, usado, con detalles… El valor cambia según eso.</span></li>
-    <li><b>Mira el resultado con sus fuentes</b><span>Precio justo, venta rápida, rango alto, nivel de confianza y los enlaces de dónde salió cada número.</span></li>
+    <li class="rv"><span class="ic"><svg width="24" height="24" aria-hidden="true"><use href="#i-cam"/></svg></span><b>Sácale una foto</b><span>A la etiqueta o al producto. También sirve una captura del live o de Marketplace.</span></li>
+    <li class="rv"><span class="ic"><svg width="24" height="24" aria-hidden="true"><use href="#i-sliders"/></svg></span><b>Marca el estado</b><span>Sellado, caja abierta, usado, con detalles… El valor cambia según eso.</span></li>
+    <li class="rv"><span class="ic"><svg width="24" height="24" aria-hidden="true"><use href="#i-check"/></svg></span><b>Mira el resultado con sus fuentes</b><span>Precio justo, venta rápida, rango alto, nivel de confianza y los enlaces de dónde salió cada número.</span></li>
   </ol>
-  <div class="demo card">
-    <p class="tag-ej">Ejemplo ilustrativo · no es una cotización real</p>
-    <div class="demo-row"><span>Taladro inalámbrico 20 V · caja abierta</span><span class="pill pill-med">Confianza media</span></div>
-    <div class="demo-big"><small>Valor estimado</small><b>Bs 550</b></div>
-    <div class="demo-grid"><div><small>Venta rápida</small><b>Bs 470</b></div><div><small>Rango alto</small><b>Bs 630</b></div><div><small>Reponerlo</small><b>Bs 500</b></div></div>
-    <p class="mut small">Fuentes: tienda internacional (USD 30) · comercio en La Paz (Bs 650) · consultado hoy</p>
+  <p class="mut rv nota-honesta">Cuantito no adivina: si no puede identificar el modelo o no encuentra precios, te lo dice y te pide otra foto. Si una cotización falla, no se te descuenta.</p>
+</section>
+
+<section id="para" class="wrap sec">
+  <p class="kicker rv">Hecho para Bolivia</p>
+  <h2 class="rv">¿Para quién es?</h2>
+  <div class="quien">
+    <article class="q-card rv"><img src="/img/ej-reloj-1.jpg" alt="" loading="lazy"><div><span class="ic"><svg width="22" height="22" aria-hidden="true"><use href="#i-user"/></svg></span><h3>Si vas a comprar</h3><p>En la feria, en un live o en Marketplace: antes de pagar, sabes si el precio es justo.</p></div></article>
+    <article class="q-card rv"><img src="/img/ej-multi-1.jpg" alt="" loading="lazy"><div><span class="ic"><svg width="22" height="22" aria-hidden="true"><use href="#i-store"/></svg></span><h3>Si revendes</h3><p>Pones precio a tu mercadería con datos: cuánto cuesta traerla y en cuánto se vende aquí.</p></div></article>
+    <article class="q-card rv"><img src="/img/ej-cargador-1.jpg" alt="" loading="lazy"><div><span class="ic"><svg width="22" height="22" aria-hidden="true"><use href="#i-truck"/></svg></span><h3>Si tienes paquetería</h3><p>Ayudas a tus clientes a decidir qué traer y ganas una comisión por cada plan.</p></div></article>
   </div>
-  <p class="mut">Cuantito no adivina: si no puede identificar el modelo o no encuentra precios, te lo dice y te pide otra foto. Si una cotización falla, no se te descuenta.</p>
 </section>
 
 <section id="planes" class="wrap sec">
-  <h2>Planes</h2>
-  <p class="mut">Pagas por QR desde tu banco. Sin contratos: si no renuevas, vuelves al plan Gratis sin perder tu historial.</p>
+  <p class="kicker rv">Sin contratos</p>
+  <h2 class="rv">Planes</h2>
+  <p class="mut rv">Pagas por QR desde tu banco. Sin contratos: si no renuevas, vuelves al plan Gratis sin perder tu historial.</p>
   <div class="plans">
-    <article class="plan"><h3>Gratis</h3><p class="price">0 Bs</p><p class="q">3 por semana</p><ul><li>Foto, valor y fuentes</li><li>Se renueva cada lunes</li></ul></article>
-    <article class="plan"><h3>Personal</h3><p class="price">40 Bs<small>/mes</small></p><p class="q">20 cotizaciones</p><ul><li>Historial</li><li>Cotización completa</li></ul></article>
-    <article class="plan hi"><span class="badge">Recomendado</span><h3>Cotizador Pro</h3><p class="price">70 Bs<small>/mes</small></p><p class="q">60 cotizaciones</p><ul><li>Costo de importación</li><li>Tu margen</li></ul></article>
-    <article class="plan"><h3>Emprendedor</h3><p class="price">140 Bs<small>/mes</small></p><p class="q">150 cotizaciones</p><ul><li>Inventario y catálogo</li><li>Ventas y Excel</li></ul></article>
-    <article class="plan"><h3>Negocio + Live</h3><p class="price">290 Bs<small>/mes</small></p><p class="q">300 cotizaciones</p><ul><li>Equipo y reportes</li><li>Lector del live (en prueba)</li></ul></article>
+    <article class="plan rv"><h3>Gratis</h3><p class="price">0 Bs</p><p class="q">3 por semana</p><ul><li>Foto, valor y fuentes</li><li>Se renueva cada lunes</li></ul></article>
+    <article class="plan rv"><h3>Personal</h3><p class="price">40 Bs<small>/mes</small></p><p class="q">20 cotizaciones</p><ul><li>Historial</li><li>Cotización completa</li></ul></article>
+    <article class="plan hi rv"><span class="badge">Recomendado</span><h3>Cotizador Pro</h3><p class="price">70 Bs<small>/mes</small></p><p class="q">60 cotizaciones</p><ul><li>Costo de importación</li><li>Tu margen</li></ul></article>
+    <article class="plan rv"><h3>Emprendedor</h3><p class="price">140 Bs<small>/mes</small></p><p class="q">150 cotizaciones</p><ul><li>Inventario y catálogo</li><li>Ventas y Excel</li></ul></article>
+    <article class="plan rv"><h3>Negocio + Live</h3><p class="price">290 Bs<small>/mes</small></p><p class="q">300 cotizaciones</p><ul><li>Equipo y reportes</li><li>Lector del live (en prueba)</li></ul></article>
   </div>
   <p class="mut small">Una cotización = un producto. Ver tu historial no consume. Los planes se renuevan cada 30 días desde que se activan.</p>
 </section>
 
-<section id="partners" class="wrap sec partners card">
+<section id="partners" class="wrap sec"><div class="partners rv">
   <h2>¿Tienes una paquetería?</h2>
   <p>Convierte tu paquetería en socio de Cuantito. Gana entre <b>Bs 10 y Bs 80</b> por cada cliente nuevo que contrate un plan. Sin inversión ni costo de afiliación: compartes tu QR y nosotros nos encargamos del servicio y el soporte.</p>
   <p class="mut small">Comisión única por el primer pago confirmado de cada cliente. No hay ingresos garantizados.</p>
   <a class="btn btn-primary" id="waSocio" href="https://wa.me/59164047012?text=Hola%2C%20quiero%20ser%20socio%20de%20Cuantito" target="_blank" rel="noopener">Quiero ser socio</a>
-</section>
+</div></section>
 
 <section class="wrap sec faq">
-  <h2>Preguntas</h2>
-  <details><summary>¿Revisa Marketplace por mí?</summary><p>Cuantito busca precios en páginas públicas. Facebook Marketplace no permite que una app lo lea por su cuenta, así que te damos un botón para buscarlo tú y puedes anotar el precio que viste para compararlo.</p></details>
-  <details><summary>¿Qué pasa con mis fotos?</summary><p>Se usan solo para cotizar y no se guardan en nuestro servidor. Tu historial queda en tu celular.</p></details>
-  <details><summary>¿Es exacto?</summary><p>Es una estimación con fuentes. Te mostramos el nivel de confianza y de dónde salió cada número para que decidas tú. No garantizamos en cuánto tiempo se vende algo.</p></details>
-  <details><summary>¿Cómo pago?</summary><p>Con el QR de nuestro banco. Subes la captura del comprobante y activamos tu plan cuando vemos el dinero, normalmente en menos de 1 hora en horario de atención.</p></details>
+  <h2 class="rv">Preguntas frecuentes</h2>
+  <details class="rv"><summary>¿Revisa Marketplace por mí?</summary><p>Cuantito busca precios en páginas públicas. Facebook Marketplace no permite que una app lo lea por su cuenta, así que te damos un botón para buscarlo tú y puedes anotar el precio que viste para compararlo.</p></details>
+  <details class="rv"><summary>¿Qué pasa con mis fotos?</summary><p>Se usan solo para cotizar y no se guardan en nuestro servidor. Tu historial queda en tu celular.</p></details>
+  <details class="rv"><summary>¿Es exacto?</summary><p>Es una estimación con fuentes. Te mostramos el nivel de confianza y de dónde salió cada número para que decidas tú. No garantizamos en cuánto tiempo se vende algo.</p></details>
+  <details class="rv"><summary>¿Cómo pago?</summary><p>Con el QR de nuestro banco. Subes la captura del comprobante y activamos tu plan cuando vemos el dinero, normalmente en menos de 1 hora en horario de atención.</p></details>
 </section>
 </main>
 
@@ -98,6 +132,17 @@
 </footer>
 <script>
 try { const m = location.search.match(/[?&]ref=([\w-]{3,20})/); if (m) localStorage.setItem("cq.ref", m[1].toUpperCase()); } catch (e) {}
+// Aparición suave al bajar y efecto gota al tocar
+(() => {
+  const io = "IntersectionObserver" in window ? new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { threshold: 0.12 }) : null;
+  document.querySelectorAll(".rv").forEach((el, i) => { el.style.setProperty("--d", (i % 4) * 70 + "ms"); io ? io.observe(el) : el.classList.add("in"); });
+  document.addEventListener("pointerdown", (ev) => {
+    const t = ev.target.closest(".btn,.plan,.q-card,.pil,.steps li,summary"); if (!t) return;
+    const r = t.getBoundingClientRect(), s = Math.max(r.width, r.height) * 2, d = document.createElement("span");
+    d.className = "rip"; d.style.cssText = `width:${s}px;height:${s}px;left:${ev.clientX - r.left - s / 2}px;top:${ev.clientY - r.top - s / 2}px`;
+    t.appendChild(d); setTimeout(() => d.remove(), 650);
+  });
+})();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 </script>
 </body>
