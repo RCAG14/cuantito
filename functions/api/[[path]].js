@@ -47,6 +47,8 @@ async function esquema(env) {
     // registro de cada cotización para medir costo, tiempo y aciertos (sin fotos ni datos personales)
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS cotizaciones (id TEXT PRIMARY KEY, uid TEXT, ts INTEGER, ok INTEGER, ms INTEGER, modelo TEXT, tok_in INTEGER, tok_out INTEGER, busquedas INTEGER, producto TEXT, confianza TEXT, fuentes INTEGER, version TEXT)`),
     env.DB.prepare(`CREATE INDEX IF NOT EXISTS cot_ts ON cotizaciones(ts)`),
+    // límites contra abuso: contador por clave (acción + IP o cuenta, en hash) y ventana de tiempo
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS limites (k TEXT PRIMARY KEY, n INTEGER NOT NULL, hasta INTEGER NOT NULL)`),
     // precios ya investigados por modelo y ciudad: se reutilizan 7 días para no pagar la misma búsqueda otra vez
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS catalogo (clave TEXT PRIMARY KEY, marca TEXT, modelo TEXT, producto TEXT, datos TEXT, ts INTEGER, usos INTEGER DEFAULT 0)`),
   ]);
@@ -145,7 +147,7 @@ const devolverGlobal = (env, dia) => run(env, "UPDATE uso_global SET n = n - 1 W
 
 async function publico(env, u) {
   const v = vigente(u);
-  return { negocio: u.negocio, wa: u.wa, email: u.email || "", tipo: u.tipo || "", plan: v.k, planNombre: v.p.n, planPedido: u.plan_pedido, desde: u.desde, vence: v.k === "gratis" ? null : u.vence,
+  return { cuenta: u.id, negocio: u.negocio, wa: u.wa, email: u.email || "", tipo: u.tipo || "", plan: v.k, planNombre: v.p.n, planPedido: u.plan_pedido, desde: u.desde, vence: v.k === "gratis" ? null : u.vence,
     activo: true, vencido: !!v.vencido, dias: v.k === "gratis" ? null : Math.max(0, Math.ceil((u.vence - Date.now()) / DIA)), usadas: await usadas(env, u), limite: v.p.lim, periodo: v.p.periodo === "semana" ? "semana" : "mes", renueva: v.renueva, admin: !!u.admin };
 }
 
@@ -229,6 +231,9 @@ async function cotizar(env, u, body, request) {
   if (imgs.some((m) => m[2].length > 2.8e6)) return err("La foto es muy pesada. Prueba con otra.", 413);
   const p = body.params || {};
   if (!imgs.length && !limpio(p.notas, 200)) return err("Saca una foto o escribe qué producto es.");
+  const fallas = await uno(env, "SELECT COUNT(*) AS n FROM cotizaciones WHERE uid=? AND ok=0 AND ts > ?", u.id, Date.now() - 30 * 6e4).catch(() => null);
+  if (fallas && fallas.n >= 3) return err("Hubo varias fotos que no se pudieron cotizar seguidas. Espera unos 30 minutos y prueba con una foto clara de la etiqueta (marca y modelo).", 429);
+  if (!(await limite(env, "cotizar", u.id, 6, 6e4))) return err("Vas muy rápido. Espera un minuto.", 429);
   const periodo = await reservar(env, u);
   if (!periodo) { const v = vigente(u); return err(v.k === "gratis" ? "Usaste tus 3 cotizaciones gratis de esta semana. Se renuevan el lunes." : `Llegaste a tus ${v.p.lim} cotizaciones de este periodo.`, 429); }
   const dia = await reservarGlobal(env);
@@ -307,18 +312,27 @@ async function cotizar(env, u, body, request) {
     ok = 0; res = null; porque = String(e && e.message || e).slice(0, 400);
     console.error("cotizar fallo:", porque);
   }
-  // Sin resultado útil no se descuenta al cliente (lo absorbe Cuantito). El tope diario del sitio NO se devuelve,
-  // porque la IA sí se pagó; y quien acumula 5 fallas en 24 h ya no recibe devolución (evita abuso con fotos basura).
-  if (!ok) {
-    const f = await uno(env, "SELECT COUNT(*) AS n FROM cotizaciones WHERE uid=? AND ok=0 AND ts > ?", u.id, Date.now() - DIA).catch(() => null);
-    if (!f || f.n < 5) await devolver(env, u.id, periodo);
-  }
+  // Sin resultado útil nunca se descuenta al cliente (lo absorbe Cuantito). El tope diario del sitio NO se devuelve,
+  // porque la IA sí se pagó. Contra el abuso hay una pausa: 3 fallas en 30 minutos = esperar (ver arriba).
+  if (!ok) await devolver(env, u.id, periodo);
   await run(env, "INSERT INTO cotizaciones (id, uid, ts, ok, ms, modelo, tok_in, tok_out, busquedas, producto, confianza, fuentes, version, depto) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", cid, u.id, t0, ok, Date.now() - t0, MODELO, usage.in || 0, usage.out || 0, busq,
     res ? limpio(res.producto, 80) : ("ERR " + porque).slice(0, 200), res ? res.nivel : null, res ? (res.fuentes || []).length : 0, reutilizado ? "reutilizado" : VERSION, departamento(request, p)).catch(() => {});
   if (!res) return json({ error: "No pude cotizar esta vez. No se te descontó nada; intenta de nuevo o con otra foto.", detalle: u.admin ? porque : undefined }, 502);
   if (res.nivel === "no_cotizable") return json({ text: JSON.stringify(res), noCotizable: true, gratis: true });
   return json({ text: JSON.stringify(res), id: cid });
 }
+
+/* ---------- límites contra abuso ---------- */
+// Cuenta intentos por clave en una ventana; devuelve false si ya se pasó del máximo. La IP se guarda solo como hash.
+async function limite(env, accion, quien, max, ventanaMs) {
+  const k = accion + ":" + (await sha("cq-limite|" + quien)).slice(0, 24), ahora = Date.now();
+  await run(env, "DELETE FROM limites WHERE hasta < ?", ahora).catch(() => {});
+  const r = await uno(env, "INSERT INTO limites (k, n, hasta) VALUES (?, 1, ?) ON CONFLICT(k) DO UPDATE SET n = n + 1 RETURNING n", k, ahora + ventanaMs);
+  return !r || r.n <= max;
+}
+const ipDe = (request) => request.headers.get("cf-connecting-ip") || "sin-ip";
+// Funciones del plan Negocio (Live): se revisan en el servidor, no solo escondiendo botones.
+const tieneLive = (u) => !!u.admin || vigente(u).k === "neg";
 
 /* ---------- rutas ---------- */
 const MUTA = new Set(["POST", "PUT", "DELETE", "PATCH"]);
@@ -334,8 +348,10 @@ export async function onRequest({ request, env, params }) {
     const cors = { "access-control-allow-origin": "https://www.tiktok.com", "access-control-allow-headers": "content-type", "access-control-allow-methods": "POST" };
     if (M === "OPTIONS") return new Response(null, { headers: cors });
     const b = await body();
-    const u = b.token && /^[0-9a-f]{20}$/.test(b.token) ? await uno(env, "SELECT id FROM usuarios WHERE live_token=?", b.token) : null;
+    const u = b.token && /^[0-9a-f]{20}$/.test(b.token) ? await uno(env, "SELECT * FROM usuarios WHERE live_token=?", b.token) : null;
     if (!u) return json({ error: "Código de enlace inválido" }, 401, cors);
+    if (!tieneLive(u)) { await run(env, "UPDATE usuarios SET live_token=NULL WHERE id=?", u.id); return json({ error: "El lector del live es del plan Negocio." }, 403, cors); }
+    if (!(await limite(env, "live", u.id, 120, 6e4))) return json({ error: "Demasiados envíos. Espera un minuto." }, 429, cors);
     const items = (Array.isArray(b.items) ? b.items : []).slice(0, 50);
     for (const it of items) await run(env, "INSERT INTO live (uid, ts, autor, texto) VALUES (?,?,?,?)", u.id, Date.now(), limpio(it.autor, 40), limpio(it.texto, 200));
     await run(env, "DELETE FROM live WHERE uid=? AND id < (SELECT COALESCE(MAX(id),0)-1000 FROM live WHERE uid=?)", u.id, u.id);
@@ -358,6 +374,7 @@ export async function onRequest({ request, env, params }) {
   }
 
   if (ruta === "/signup" && M === "POST") {
+    if (!(await limite(env, "signup", ipDe(request), 5, 3600e3))) return err("Se crearon muchas cuentas desde esta conexión. Intenta en una hora.", 429);
     const b = await body();
     const wa = soloDig(b.wa), negocio = limpio(b.negocio, 40), pass = String(b.pass || ""), email = limpio(b.email, 254).toLowerCase(), tipo = TIPOS[b.tipo] ? b.tipo : "";
     if (!tipo) return err("Elige para qué vas a usar Cuantito.");
@@ -371,15 +388,18 @@ export async function onRequest({ request, env, params }) {
     const ref = b.ref ? limpio(b.ref, 20).toUpperCase() : null;
     const refOk = ref ? await uno(env, "SELECT codigo FROM afiliados WHERE codigo=?", ref) : null;
     const id = rid(8), sal = rid(8), ahora = Date.now();
-    // Dueño: solo si el número coincide Y todavía no existe ningún dueño (así nadie más puede tomar el rol después).
+    // Dueño: registrarse con un número NO da el rol. Solo si en Cloudflare existe el secreto CODIGO_DUENO,
+    // la persona escribe ese código al registrarse, el número es el del dueño y todavía no hay ningún dueño.
     const hayDueno = await uno(env, "SELECT id FROM usuarios WHERE admin=1 LIMIT 1");
-    const admin = !hayDueno && soloDig(env.ADMIN_WA) === wa ? 1 : 0;
+    const codigoOk = !!env.CODIGO_DUENO && typeof b.codigo === "string" && b.codigo.length >= 12 && igual(await sha(b.codigo), await sha(env.CODIGO_DUENO));
+    const admin = !hayDueno && codigoOk && soloDig(env.ADMIN_WA) === wa ? 1 : 0;
     await run(env, "INSERT INTO usuarios (id, wa, negocio, email, tipo, sal, hash, plan, plan_pedido, desde, vence, usadas, mes, ref, admin, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
       id, wa, negocio, email, tipo, sal, await hashPass(pass, sal), admin ? "neg" : "gratis", pedido, ahora, admin ? ahora + 3650 * DIA : 0, 0, "", refOk ? ref : null, admin, ahora);
     const nuevo = await uno(env, "SELECT * FROM usuarios WHERE id=?", id);
     return json({ ok: true, me: await publico(env, nuevo) }, 200, await crearSesion(env, id));
   }
   if (ruta === "/login" && M === "POST") {
+    if (!(await limite(env, "login", ipDe(request), 20, 15 * 6e4))) return err("Muchos intentos desde esta conexión. Espera 15 minutos.", 429);
     const b = await body();
     const quien = String(b.wa || "").trim();
     const u = quien.includes("@") ? await uno(env, "SELECT * FROM usuarios WHERE email=?", quien.toLowerCase()) : await uno(env, "SELECT * FROM usuarios WHERE wa=?", soloDig(quien));
@@ -442,6 +462,10 @@ export async function onRequest({ request, env, params }) {
     await guardar(env, "comprobantes/" + id, buf, tipo);
     await run(env, "INSERT INTO pagos VALUES (?,?,?,?,?,?,?,?,?)", id, u.id, plan, PLANES[plan].precio, "comprobantes/" + id, "pendiente", "", Date.now(), null);
     return json({ ok: true, id });
+  }
+  if ((ruta === "/live/token" || ruta === "/live/feed") && !tieneLive(u)) {
+    if (u.live_token) await run(env, "UPDATE usuarios SET live_token=NULL WHERE id=?", u.id);
+    return err("El lector del live es del plan Negocio.", 403);
   }
   if (ruta === "/live/token" && M === "POST") {
     const t = rid(10);
