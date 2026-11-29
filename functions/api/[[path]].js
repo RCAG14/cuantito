@@ -195,7 +195,7 @@ async function cotizar(env, u, body) {
   const dia = await reservarGlobal(env);
   if (!dia) { await devolver(env, u.id, periodo); return err("Cuantito llegó a su límite de hoy. Vuelve mañana; no se te descontó nada.", 503); }
   const t0 = Date.now(), cid = rid(8);
-  let ok = 0, usage = {}, busq = 0, res = null;
+  let ok = 0, usage = {}, busq = 0, res = null, porque = "";
   try {
     const content = [...imgs.map((m) => ({ type: "image", source: { type: "base64", media_type: m[1], data: m[2] } })), { type: "text", text: preguntaIA(p, imgs.length) }];
     const messages = [{ role: "user", content }];
@@ -204,11 +204,11 @@ async function cotizar(env, u, body) {
       const r = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
         headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-        body: JSON.stringify({ model: MODELO, max_tokens: 6000, output_config: { effort: "low" }, messages,
+        body: JSON.stringify({ model: MODELO, max_tokens: 12000, output_config: { effort: "low" }, messages,
           tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 2, user_location: { type: "approximate", country: "BO", city: limpio(p.ciudad, 30) || "La Paz" } }] }),
         signal: AbortSignal.timeout(60000),
       });
-      if (!r.ok) throw new Error("ia " + r.status);
+      if (!r.ok) throw new Error("ia " + r.status + " " + (await r.text()).slice(0, 300));
       d = await r.json();
       usage = { in: (usage.in || 0) + (d.usage?.input_tokens || 0), out: (usage.out || 0) + (d.usage?.output_tokens || 0) };
       busq += d.usage?.server_tool_use?.web_search_requests || 0;
@@ -220,9 +220,9 @@ async function cotizar(env, u, body) {
     const vistas = new Set();
     for (const c of d.content || []) if (c.type === "web_search_tool_result" && Array.isArray(c.content)) for (const x of c.content) if (x.url) vistas.add(x.url);
     for (const m of messages) if (Array.isArray(m.content)) for (const c of m.content) if (c.type === "web_search_tool_result" && Array.isArray(c.content)) for (const x of c.content) if (x.url) vistas.add(x.url);
-    const texto = (d.content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n");
+    const texto = (d.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
     res = sacarJSON(texto);
-    if (!res || typeof res !== "object") throw new Error("formato");
+    if (!res || typeof res !== "object") throw new Error("formato: stop=" + d.stop_reason + " texto=" + texto.slice(0, 200));
     const fuentes = (Array.isArray(res.fuentes) ? res.fuentes : []).filter((f) => f && typeof f.url === "string" && vistas.has(f.url) && /^https:\/\//.test(f.url)).slice(0, 6)
       .map((f) => ({ url: f.url.slice(0, 400), tienda: limpio(f.tienda, 60), precio: Number(f.precio) || 0, moneda: limpio(f.moneda, 5).toUpperCase(), tipo: f.tipo === "local" ? "local" : "internacional", exacto: f.exacto !== false }));
     res.fuentes = fuentes;
@@ -232,12 +232,13 @@ async function cotizar(env, u, body) {
     if (!fuentes.some((f) => f.tipo === "local") && !res.alerta) res.alerta = "Sin comparables locales suficientes: el valor en Bolivia es una estimación.";
     ok = res.nivel === "no_cotizable" ? 0 : 1;
   } catch (e) {
-    ok = 0; res = null;
+    ok = 0; res = null; porque = String(e && e.message || e).slice(0, 400);
+    console.error("cotizar fallo:", porque);
   }
   if (!ok) { await devolver(env, u.id, periodo); await devolverGlobal(env, dia); } // sin resultado útil no se cobra
   await run(env, "INSERT INTO cotizaciones VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", cid, u.id, t0, ok, Date.now() - t0, MODELO, usage.in || 0, usage.out || 0, busq,
-    res ? limpio(res.producto, 80) : null, res ? res.nivel : null, res ? res.fuentes.length : 0, VERSION).catch(() => {});
-  if (!res) return err("No pude cotizar esta vez. No se te descontó nada; intenta de nuevo o con otra foto.", 502);
+    res ? limpio(res.producto, 80) : ("ERR " + porque).slice(0, 200), res ? res.nivel : null, res ? res.fuentes.length : 0, VERSION).catch(() => {});
+  if (!res) return json({ error: "No pude cotizar esta vez. No se te descontó nada; intenta de nuevo o con otra foto.", detalle: u.admin ? porque : undefined }, 502);
   if (res.nivel === "no_cotizable") return json({ text: JSON.stringify(res), noCotizable: true, gratis: true });
   return json({ text: JSON.stringify(res), id: cid });
 }

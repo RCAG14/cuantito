@@ -10,7 +10,7 @@
   async function api(ruta, opt = {}) {
     const r = await fetch("/api" + ruta, { credentials: "same-origin", ...opt, headers: opt.body && !(opt.body instanceof FormData) ? { "content-type": "application/json" } : undefined });
     let d = {}; try { d = await r.json(); } catch (e) {}
-    if (!r.ok) { const e = new Error(d.error || "No hay conexión. Intenta de nuevo."); e.status = r.status; throw e; }
+    if (!r.ok) { const e = new Error((d.error || "No hay conexión. Intenta de nuevo.") + (d.detalle ? " [Detalle para el dueño: " + d.detalle + "]" : "")); e.status = r.status; throw e; }
     return d;
   }
   let tt; function toast(t, ms = 3200) { const el = $("#toast"); el.textContent = t; el.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => el.classList.remove("on"), ms); }
