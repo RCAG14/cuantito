@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#07784f">
 <title>Panel del dueño · Cuantito</title>
@@ -25,7 +26,7 @@ input,select{padding:9px;border:1px solid var(--line);border-radius:10px;backgro
 #big{position:fixed;inset:0;background:rgba(0,0,0,.8);display:none;align-items:center;justify-content:center;z-index:9}#big img{max-width:96vw;max-height:92vh}
 </style>
 </head>
-<body>
+<body style="visibility:hidden">
 <p><a href="/app" style="color:var(--g)">← Volver a la app</a></p>
 <h1>Panel del dueño</h1>
 <div id="app" class="mut">Cargando…</div>
@@ -42,7 +43,8 @@ function csv(nombre, filas) {
 }
 let D;
 async function cargar() {
-  try { D = await api("/admin/resumen"); } catch (e) { $("#app").textContent = e.message === "Entra a tu cuenta." ? "Entra a la app con tu WhatsApp de dueño y vuelve aquí." : e.message; return; }
+  try { D = await api("/admin/resumen"); } catch (e) { document.title = "Página no encontrada"; document.body.style.visibility = "visible"; document.body.innerHTML = '<p style="padding:40px 16px;text-align:center">Página no encontrada. <a href="/" style="color:#07784f">Ir a Cuantito</a></p>'; return; }
+  document.body.style.visibility = "visible";
   const pend = D.pagos.filter((p) => p.estado === "pendiente");
   const activos = D.usuarios.filter((u) => u.vence > Date.now() && u.plan !== "gratis").length;
   $("#app").innerHTML = `
