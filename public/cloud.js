@@ -227,7 +227,7 @@
   .cq-dr nav hr{border:0;border-top:1px solid #e3e9e5;margin:8px 0}
   body.cq-en-home .cq-bar{display:none}
   .cq-bar{transition:opacity .5s,transform .5s}
-  .cq-bar.cq-fuera{opacity:0;pointer-events:none}
+  .cq-bar.cq-fuera{opacity:0!important;pointer-events:none}
   @media(max-width:979px){.cq-bar{top:calc(10px + env(safe-area-inset-top));bottom:auto}.cq-bar.cq-fuera{transform:translate(-50%,-14px)}}
   .cq-menu{position:fixed;z-index:40;top:calc(12px + env(safe-area-inset-top));left:10px;width:44px;height:44px;border-radius:14px;border:1px solid rgba(127,127,127,.25);background:rgba(18,28,24,.72);color:#fff;display:grid;place-items:center;cursor:pointer;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
   body.cq-con-menu header.top{padding-left:62px}
@@ -354,7 +354,7 @@
       el("p", { text: "3. Abre tu live en tiktok.com con la cuenta que va a mirar. Los «mío» aparecen en Live › TikTok LIVE para que los apartes con un toque." }),
       el("p", { text: "Si generas un código nuevo, el anterior deja de funcionar." }));
   }
-  let barra = null, guardado = "";
+  let barra = null, guardado = "", barraTxt = "", barraHasta = 0;
   function estadoGuardado(s) { guardado = s; pintarBarra(); }
   function pintarBarra() {
     if (!document.body) { document.addEventListener("DOMContentLoaded", pintarBarra, { once: true }); return; }
@@ -373,7 +373,13 @@
         pagar ? el("button", { type: "button", onclick: () => abrirPlanes() }, "Pagar") : null,
         el("button", { class: "g", type: "button", onclick: abrirCuenta }, "Cuenta"));
       // se ve 5 segundos y se va sola (si no la tocas); tu plan y tu cuenta siguen en el menú ☰. Los avisos de error se quedan.
-      if (guardado !== "error") { const b = barra; let t = setTimeout(() => b.classList.add("cq-fuera"), 5000); b.addEventListener("pointerdown", () => { clearTimeout(t); t = setTimeout(() => b.classList.add("cq-fuera"), 8000); }); }
+      // Al volver a pintarla (cada vez que se guarda algo) no vuelve a aparecer: solo si cambia lo que dice.
+      if (guardado !== "error") {
+        if (txt !== barraTxt) { barraTxt = txt; barraHasta = Date.now() + 5000; }
+        const bb = barra, quedan = barraHasta - Date.now();
+        if (quedan <= 0) bb.classList.add("cq-fuera");
+        else { let t = setTimeout(() => bb.classList.add("cq-fuera"), quedan); bb.addEventListener("pointerdown", () => { clearTimeout(t); barraHasta = Date.now() + 8000; t = setTimeout(() => bb.classList.add("cq-fuera"), 8000); }); }
+      } else barraTxt = "";
       if (!pagar && !promptInstalar && me.activo && guardado !== "error") barra.style.opacity = ".92";
     }
     document.body.append(barra);

@@ -36,7 +36,10 @@ const foto = async (p, n) => { if (SALIDA) await p.screenshot({ path: path.join(
   ok(bar && bar.y < 80 && Math.abs(bar.x + bar.width / 2 - 195) < 12, "La barra del plan está arriba al centro (y=" + (bar && Math.round(bar.y)) + ")");
   await foto(p, "m1-barra-arriba");
   await p.waitForTimeout(5600);
-  ok(await p.evaluate(() => { const x = document.querySelector(".cq-bar"); return x && x.classList.contains("cq-fuera") && getComputedStyle(x).pointerEvents === "none"; }), "Si no se toca, la barra se va sola a los 5 segundos");
+  ok(await p.evaluate(() => { const x = document.querySelector(".cq-bar"); return x && x.classList.contains("cq-fuera") && getComputedStyle(x).pointerEvents === "none" && getComputedStyle(x).opacity === "0"; }), "Si no se toca, la barra se va sola a los 5 segundos");
+  // al guardar algo, la barra se vuelve a pintar: no debe volver a aparecer
+  await p.evaluate(() => localStorage.setItem("altoque.v2.notaPrueba", String(Date.now()))); await p.waitForTimeout(3500);
+  ok(await p.evaluate(() => { const x = document.querySelector(".cq-bar"); return !x || getComputedStyle(x).opacity === "0"; }), "Después de guardar algo, la barra no vuelve a aparecer");
 
   /* ---------- menú ☰: cuenta, inventario e historial ---------- */
   ok(await p.isVisible(".cq-menu"), "Hay un botón de menú ☰ arriba");
