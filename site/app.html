@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800;900&display=swap">
 <link rel="stylesheet" href="/cq.css">
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/captura.css">
 </head>
 <body class="app">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -40,10 +41,20 @@
     <div class="tabs" role="tablist"><button type="button" role="tab" id="tEntrar" aria-selected="true">Entrar</button><button type="button" role="tab" id="tCrear" aria-selected="false">Crear cuenta</button></div>
     <form id="fEntrar" class="card form" novalidate>
       <label>Tu WhatsApp o tu correo<input id="lWa" autocomplete="username" inputmode="email" maxlength="254" placeholder="70000000 o tunombre@gmail.com"></label>
-      <label>Contraseña<input id="lPass" type="password" autocomplete="current-password"></label>
+      <label>Contraseña<input id="lPass" type="password" autocomplete="current-password" maxlength="128"></label>
+      <label id="lTotpL" hidden>Código de tu app de autenticación<input id="lTotp" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="6 números (o un código de recuperación)"></label>
       <p class="err" id="lErr" role="alert"></p>
       <button class="btn btn-primary" type="submit">Entrar</button>
-      <p class="mut small">¿Olvidaste tu contraseña? Escríbenos al <a href="https://wa.me/59164047012" target="_blank" rel="noopener">WhatsApp 64047012</a>.</p>
+      <p class="mut small">¿Olvidaste tu contraseña? Escríbenos al <a href="https://wa.me/59164047012" target="_blank" rel="noopener">WhatsApp 64047012</a> desde el número de tu cuenta. Para protegerte te pediremos tu correo y, si pagaste, el número de operación; después te damos una clave temporal que cambias en «Mi cuenta».</p>
+    </form>
+    <form id="fDueno" class="card form" novalidate hidden>
+      <p class="paso">Activar la cuenta del dueño</p>
+      <p class="mut small">Con el código secreto del dueño. Se pone una contraseña nueva y se cierran todas las sesiones anteriores de esa cuenta.</p>
+      <label>WhatsApp del dueño<input id="dWa" inputmode="tel" maxlength="16" autocomplete="username"></label>
+      <label>Código del dueño<input id="dCod" type="password" autocomplete="off" maxlength="200"></label>
+      <label>Contraseña nueva (mínimo 12)<input id="dPass" type="password" minlength="12" maxlength="128" autocomplete="new-password"></label>
+      <p class="err" id="dErr" role="alert"></p>
+      <button class="btn btn-primary" type="submit">Activar</button>
     </form>
     <div id="fCrear1" class="form" hidden>
       <p class="paso">Paso 1 de 2 · ¿Para qué lo vas a usar?</p>
@@ -54,9 +65,10 @@
       <label><span id="rNomL">Tu nombre</span><input id="rNom" maxlength="40" autocomplete="name"></label>
       <label>Tu correo (Gmail)<input id="rMail" type="email" inputmode="email" maxlength="254" autocomplete="email" placeholder="tunombre@gmail.com"></label>
       <label>Tu WhatsApp<input id="rWa" inputmode="tel" maxlength="16" autocomplete="tel" placeholder="70000000"></label>
-      <label>Crea una contraseña (mínimo 8)<input id="rPass" type="password" minlength="8" autocomplete="new-password"></label>
+      <label>Crea una contraseña (mínimo 8)<input id="rPass" type="password" minlength="8" maxlength="128" autocomplete="new-password"></label>
       <label>Código de tu paquetería <span class="mut">(opcional)</span><input id="rRef" maxlength="20" autocapitalize="characters"></label>
-      <label id="rCodL" hidden>Código del dueño<input id="rCod" type="password" autocomplete="off" maxlength="80"></label>
+      <label id="rCodL" hidden>Código del dueño<input id="rCod" type="password" autocomplete="off" maxlength="200"></label>
+      <div id="rTs"></div>
       <p class="err" id="rErr" role="alert"></p>
       <button class="btn btn-primary" type="submit">Crear mi cuenta</button>
       <button class="btn btn-ghost" type="button" id="rVolver">Volver</button>
@@ -68,12 +80,8 @@
   <section id="vCot" hidden>
     <div id="formCot">
       <h1 class="h1s">¿Qué quieres cotizar?</h1>
-      <div class="fotos" id="fotos"></div>
-      <div class="pick" id="foto">
-        <label class="btn btn-primary btn-cam"><svg width="24" height="24" aria-hidden="true"><use href="#cam"/></svg>Tomar foto<input type="file" accept="image/*" capture="environment" id="inCam" hidden></label>
-        <label class="btn btn-ghost"><svg width="22" height="22" aria-hidden="true"><use href="#img"/></svg>Galería o captura<input type="file" accept="image/*" multiple id="inGal" hidden></label>
-      </div>
-      <p class="mut small">Hasta 3 fotos del mismo producto. La de la etiqueta con el modelo ayuda mucho.</p>
+      <div id="foto"></div>
+      <button class="btn btn-primary btn-lg" id="btnCot" type="button" disabled>Buscar precio</button>
       <label class="lbl" for="inNota">Marca o modelo <span class="mut">(opcional)</span></label>
       <input id="inNota" maxlength="120" placeholder="Ej: Parkside PABS 20-Li E6">
       <p class="lbl">¿En qué estado está?</p>
@@ -84,7 +92,6 @@
       <label class="lbl" for="inVistos">¿Viste precios de productos parecidos? <span class="mut">(opcional, en Bs)</span></label>
       <input id="inVistos" inputmode="text" maxlength="60" placeholder="Ej: 70, 120, 250">
       <p class="mut small">Si buscaste en Marketplace, anota aquí los precios que viste y Cuantito los compara por ti.</p>
-      <button class="btn btn-primary btn-lg" id="btnCot" type="button">Cotizar</button>
       <p class="err" id="cErr" role="alert"></p>
     </div>
     <div id="prog" class="card prog" hidden aria-live="polite">
@@ -105,6 +112,7 @@
 
 <div class="ov" id="ov" hidden><div class="sheet card" role="dialog" aria-modal="true" aria-labelledby="ovT"><button class="x" type="button" id="ovX" aria-label="Cerrar">×</button><div id="ovB"></div></div></div>
 <div class="toast" id="toast" role="status"></div>
+<script src="/captura.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

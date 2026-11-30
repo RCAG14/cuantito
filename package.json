@@ -4,7 +4,11 @@
   "scripts": {
     "build": "python3 tools/build.py",
     "dev": "python3 tools/build.py && wrangler pages dev",
-    "deploy": "wrangler pages deploy public --project-name cuantito --branch main"
+    "deploy": "wrangler pages deploy public --project-name cuantito --branch main",
+    "test": "node tests/correr.mjs"
   },
-  "devDependencies": { "wrangler": "4.160.0" }
+  "devDependencies": {
+    "wrangler": "4.160.0",
+    "playwright": "1.63.0"
+  }
 }
