@@ -26,12 +26,13 @@ setsid npx wrangler pages dev public --port 8787 --ip 127.0.0.1 --inspector-port
 trap 'kill -- -$MOCK -$WR -$WRB 2>/dev/null || true; pkill -f "persist-to $PERSIST" 2>/dev/null || true' EXIT
 for p in 8788 8787; do for i in $(seq 1 90); do curl -s -o /dev/null http://127.0.0.1:$p/api/config && break; sleep 1; done; done
 echo "Bases de pruebas: $PERSIST"
-if [ "${SIN_API:-}" != "1" ]; then node --test --test-concurrency=1 ${SOLO:-tests/api.test.mjs tests/reauditoria.test.mjs tests/presupuesto-escalonado.test.mjs}; fi
+if [ "${SIN_API:-}" != "1" ]; then node --test --test-concurrency=1 ${SOLO:-tests/api.test.mjs tests/reauditoria.test.mjs tests/presupuesto-escalonado.test.mjs tests/mejora-etiqueta.test.mjs}; fi
 if [ "${SIN_NAVEGADOR:-}" != "1" ]; then
   if [ -n "${SOLO_NAV:-}" ] && [ -f "${SOLO_NAV}" ]; then node "$SOLO_NAV"; else
     [ -n "${SOLO_NAV:-}" ] || node tests/navegador.cjs
     node tests/navegador-r2.cjs
     node tests/navegador-mas.cjs
     node tests/navegador-motor.cjs
+    node tests/navegador-etiqueta.cjs
   fi
 fi

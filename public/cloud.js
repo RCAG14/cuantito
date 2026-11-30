@@ -45,14 +45,17 @@
           }
         };
         avance();
-        try { const d = await api("/cotizar", { method: "POST", body: JSON.stringify({ request_id: id, images, params: opts.params || {} }), signal: opts.signal }); removeItem.call(LS, "cq.pendCot"); return d; } // la pregunta la arma el servidor
+        C.ultima = null; // lo último que respondió el servidor (número de cotización, si se puede mejorar con la etiqueta, etc.)
+        // «refina»: mejorar con la etiqueta una cotización que ya está en pantalla (es la misma cotización, no una nueva)
+        const cuerpo = { request_id: id, images, params: opts.params || {}, ...(opts.refina ? { refina: opts.refina } : {}) };
+        try { const d = await api("/cotizar", { method: "POST", body: JSON.stringify(cuerpo), signal: opts.signal }); removeItem.call(LS, "cq.pendCot"); C.ultima = d; return d; } // la pregunta la arma el servidor
         catch (e) {
           if (e.name === "AbortError") { sigue = false; api("/cotizar/cancelar", { method: "POST", body: JSON.stringify({ id }) }).catch(() => {}); removeItem.call(LS, "cq.pendCot"); throw e; }
           if (e.status && !(e.status === 409 && e.codigo === "procesando")) { removeItem.call(LS, "cq.pendCot"); throw e; }
           for (let i = 0; i < 40; i++) { // se cortó: se espera el resultado de esa misma cotización
             await new Promise((ok) => setTimeout(ok, 3000));
             const st = await api("/cotizar/estado?id=" + encodeURIComponent(id)).catch(() => null);
-            if (st && st.estado === "completada" && st.resultado) { removeItem.call(LS, "cq.pendCot"); if (st.resultado.error) throw new Error(st.resultado.error); return st.resultado; }
+            if (st && st.estado === "completada" && st.resultado) { removeItem.call(LS, "cq.pendCot"); if (st.resultado.error) throw new Error(st.resultado.error); C.ultima = st.resultado; return st.resultado; }
             if (st && st.estado !== "procesando") { removeItem.call(LS, "cq.pendCot"); throw new Error("No se pudo cotizar. No se te descontó nada."); }
           }
           throw e;
@@ -272,9 +275,9 @@
 
   /* ---------- tipos de uso y planes ---------- */
   const TIPOS = [
-    { k: "personal", plan: "personal", t: "Uso personal", d: "Para saber si te están cobrando de más antes de comprar. Foto, valor y fuentes.", p: "40 Bs al mes · 20 cotizaciones (Pro: 70 Bs · 60)" },
-    { k: "emprendimiento", plan: "emp", t: "Emprendimiento", d: "Vendes en lives, Marketplace o cajas: cotizar, inventario, catálogo y Excel.", p: "140 Bs al mes · 150 cotizaciones" },
-    { k: "negocio", plan: "neg", t: "Negocio", d: "Tienda con vendedores: todo lo anterior más lector del live y reportes (equipo en prueba).", p: "290 Bs al mes · 300 cotizaciones" },
+    { k: "personal", plan: "personal", t: "Uso personal", d: "Para saber si te están cobrando de más antes de comprar. Foto, valor y fuentes.", p: "49 Bs al mes · 20 cotizaciones (Pro: 99 Bs · 50)" },
+    { k: "emprendimiento", plan: "emp", t: "Emprendimiento", d: "Vendes en lives, Marketplace o cajas: cotizar, inventario, catálogo y Excel.", p: "189 Bs al mes · 90 cotizaciones" },
+    { k: "negocio", plan: "neg", t: "Negocio", d: "Tienda con vendedores: todo lo anterior más lector del live y reportes (equipo en prueba).", p: "369 Bs al mes · 180 cotizaciones" },
   ];
   const tipoDe = (plan) => TIPOS.find((x) => x.plan === plan);
   function tarjetasTipo(sel, alElegir, actual) {
@@ -297,7 +300,7 @@
       tarjetasTipo(me.tipo, async (x) => {
         ov.remove();
         try { const r = await api("/perfil", { method: "POST", body: JSON.stringify({ tipo: me.plan === "gratis" ? x.k : undefined, pedido: x.plan }) }); C.me = r.me; } catch (e) {}
-        if (x.plan === "neg") { const conf = await confP; modal(el("h2", { text: "Plan Negocio + Live" }), el("p", { text: "290 Bs al mes, 300 cotizaciones. Lo activamos contigo para configurar tu equipo y el lector del live." }), el("a", { class: "cq-b", href: `https://wa.me/591${conf.wa}?text=${encodeURIComponent("Hola, quiero el plan Negocio de Cuantito para " + me.negocio)}`, target: "_blank", rel: "noopener", style: "text-align:center;text-decoration:none" }, "Escribir por WhatsApp")); return; }
+        if (x.plan === "neg") { const conf = await confP; modal(el("h2", { text: "Plan Negocio + Live" }), el("p", { text: "369 Bs al mes, 180 cotizaciones. Lo activamos contigo para configurar tu equipo y el lector del live." }), el("a", { class: "cq-b", href: `https://wa.me/591${conf.wa}?text=${encodeURIComponent("Hola, quiero el plan Negocio de Cuantito para " + me.negocio)}`, target: "_blank", rel: "noopener", style: "text-align:center;text-decoration:none" }, "Escribir por WhatsApp")); return; }
         abrirPago(x.plan);
       }, actual));
   }

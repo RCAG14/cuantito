@@ -35,10 +35,12 @@ for (const motor of ["1.2", "1.1"]) {
     assert.equal(r.s, 200, JSON.stringify(r.j));
     const x = resultado(r), u = ultima(me.cuenta), it = reservaIntento(me.cuenta);
     assert.equal(u.version, V + "+ampliada:si");
-    assert.equal(it.res_micro, 300000, "la reserva subió a US$ 0,30 solo para esta cotización");
-    assert.ok(it.real_micro <= 300000 && microDia(h) === it.real_micro, "se anota lo real, nunca más de US$ 0,30: " + it.real_micro);
-    // 1.1: 2 búsquedas + 4 de la segunda vuelta. 1.2: origen 2 + Bolivia 2 + parecidos 1, y en la segunda vuelta origen 2 + Bolivia 2
-    assert.equal(u.busquedas, motor === "1.1" ? 6 : 9);
+    // 1.2 (30-nov): la segunda vuelta queda dentro de US$ 0,12 (umbral de precaución); 1.1 sigue con su tope de US$ 0,30
+    const tope = motor === "1.1" ? 300000 : 120000;
+    assert.equal(it.res_micro, tope, "la reserva subió solo para esta cotización");
+    assert.ok(it.real_micro <= tope && microDia(h) === it.real_micro, "se anota lo real, nunca más del tope: " + it.real_micro);
+    // 1.1: 2 búsquedas + 4 de la segunda vuelta. 1.2: origen 1 + Bolivia 2 + parecidos 1, y en la segunda vuelta Bolivia 2 + origen 2
+    assert.equal(u.busquedas, motor === "1.1" ? 6 : 8);
     assert.ok(x.fuentes.some((f) => f.url === "https://tienda.com.bo/mismo" && f.tipo === "local"), "trae la fuente local nueva");
     assert.ok(x.fuentes.length >= 3);
     assert.equal(x.nivel, "alta", "modelo seguro + varias fuentes + precio local exacto");

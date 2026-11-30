@@ -188,11 +188,15 @@ test("Dos pedidos iguales al mismo tiempo: uno espera (409 procesando), se cobra
   assert.equal(rs.find((r) => r.s === 409).j.codigo, "procesando");
   assert.equal((await c("/me")).j.me.usadas, 1);
 });
-test("Respuesta sin precios útiles: no_cotizable y no se descuenta", async () => {
+test("Respuesta sin precios útiles: no_cotizable; en plan pagado no se descuenta, en Gratis sí cuenta", async () => {
+  const p = await cuenta(); await darPlan(p.me.cuenta, "personal");
+  const r = await p.c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: [], params: { notas: "SINPRECIO cosa" } } });
+  assert.equal(r.s, 200); assert.equal(r.j.noCotizable, true); assert.equal(r.j.cobrada, false);
+  assert.equal((await p.c("/me")).j.me.usadas, 0);
   const { c } = await cuenta();
-  const r = await c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: [], params: { notas: "SINPRECIO cosa" } } });
-  assert.equal(r.s, 200); assert.equal(r.j.noCotizable, true);
-  assert.equal((await c("/me")).j.me.usadas, 0);
+  const g = await c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: [], params: { notas: "SINPRECIO cosa" } } });
+  assert.equal(g.s, 200); assert.equal(g.j.noCotizable, true); assert.equal(g.j.cobrada, true);
+  assert.equal((await c("/me")).j.me.usadas, 1, "en el Gratis cada intento cuenta");
 });
 test("Respuesta rara de la IA se limpia: textos cortados, sin HTML, números válidos, fuentes reales", async () => {
   const { c } = await cuenta();
@@ -214,11 +218,15 @@ test("Nivel alta solo con fuente local real: la fuente inventada se quita y baja
   assert.ok(!x.fuentes.some((f) => f.url.includes("inventada")), "la URL que la búsqueda no devolvió no aparece");
   assert.equal(x.nivel, "media");
 });
-test("Fallo del proveedor: 502 con código y el cupo se devuelve", async () => {
+test("Fallo del proveedor: 502 con código; en plan pagado el cupo se devuelve, en Gratis cuenta", async () => {
+  const p = await cuenta(); await darPlan(p.me.cuenta, "personal");
+  const r = await p.c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: [], params: { notas: "ERROR500" } } });
+  assert.equal(r.s, 502); assert.equal(r.j.codigo, "proveedor"); assert.equal(r.j.cobrada, false);
+  assert.equal((await p.c("/me")).j.me.usadas, 0);
   const { c } = await cuenta();
-  const r = await c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: [], params: { notas: "ERROR500" } } });
-  assert.equal(r.s, 502); assert.equal(r.j.codigo, "proveedor");
-  assert.equal((await c("/me")).j.me.usadas, 0);
+  const g = await c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: [], params: { notas: "ERROR500" } } });
+  assert.equal(g.s, 502); assert.equal(g.j.cobrada, true); assert.match(g.j.error, /cont/i);
+  assert.equal((await c("/me")).j.me.usadas, 1);
 });
 test("Catálogo compartido: foto sola se reutiliza; con otro dólar o con notas/precios vistos NO", async () => {
   const d = await dueno(); await d("/admin/confirmar", { m: "POST", b: { pass: "clave-del-dueno-1" } });

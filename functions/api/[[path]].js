@@ -10,13 +10,14 @@
 const DIA = 864e5;
 const TC_DEFECTO = 12.5;
 
-/* Planes (manual maestro 28-nov-2026). Las claves viejas se traducen: prueba -> gratis, cot -> personal. */
+/* Planes (30-nov-2026: precios y cupos subidos para que cada plan cubra su costo de IA; Gratis sigue en 3 por semana).
+   Las claves viejas se traducen: prueba -> gratis, cot -> personal. */
 const PLANES = {
   gratis: { n: "Gratis", precio: 0, lim: 3, periodo: "semana", com: 0 },
-  personal: { n: "Personal", precio: 40, lim: 20, dias: 30, com: 10 },
-  pro: { n: "Cotizador Pro", precio: 70, lim: 60, dias: 30, com: 20 },
-  emp: { n: "Emprendedor", precio: 140, lim: 150, dias: 30, com: 50 },
-  neg: { n: "Negocio + Live", precio: 290, lim: 300, dias: 30, com: 80 },
+  personal: { n: "Personal", precio: 49, lim: 20, dias: 30, com: 10 },
+  pro: { n: "Cotizador Pro", precio: 99, lim: 50, dias: 30, com: 20 },
+  emp: { n: "Emprendedor", precio: 189, lim: 90, dias: 30, com: 50 },
+  neg: { n: "Negocio + Live", precio: 369, lim: 180, dias: 30, com: 80 },
 };
 const VIEJOS = { prueba: "gratis", cot: "personal" };
 const tiene = (o, k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(o, k); // nunca confiar en claves como «constructor»
@@ -115,6 +116,10 @@ const MIGRACIONES = [
        "CREATE TABLE IF NOT EXISTS codigos_rec (h TEXT PRIMARY KEY, uid TEXT NOT NULL, usado INTEGER NOT NULL DEFAULT 0)"]],
   // motor 1.2: paso en curso y resultado preliminar de cada pedido; tiempos y costo por paso de cada cotización
   [8, [col("pedidos", "fase", "TEXT"), col("pedidos", "prelim", "TEXT"), col("cotizaciones", "tiempos", "TEXT")]],
+  // una cotización = un caso: la foto inicial y la mejora con la etiqueta van juntas (mismo caso, un solo cupo).
+  // «cobro» = 1 si descontó una cotización del cupo; «datos» guarda el resultado para poder mejorarlo; «refinando» evita dos mejoras a la vez; intentos.cupo = 0 si no descuenta cupo.
+  [9, [col("cotizaciones", "caso", "TEXT"), col("cotizaciones", "datos", "TEXT"), col("cotizaciones", "refinando", "INTEGER"), col("intentos", "cupo", "INTEGER"), col("cotizaciones", "cobro", "INTEGER"),
+       "CREATE INDEX IF NOT EXISTS cotizaciones_caso ON cotizaciones(caso)"]],
 ];
 // Revisión previa de la migración 4: cuenta los datos repetidos que impedirían crear los índices únicos (no borra nada).
 async function repetidos(env) {
@@ -409,8 +414,14 @@ function faltaEvidencia(res, idSeguro, tc) {
       apenas hay evidencia exacta (fuente con precio del mismo modelo), se guarda un rango preliminar que la app muestra;
    3) una revisión final corta (sin internet) junta todo y decide el resultado;
    4) solo si las fuentes no alcanzan o se contradicen: segunda vuelta dirigida (también en paralelo), hasta US$ 0,30. */
-const BUSQ_12 = { origen: 2, bolivia: 2, parecidos: 1 }; // búsquedas web por parte en la primera vuelta
-const BUSQ_12_MAS = { origen: 3, bolivia: 3, parecidos: 2 }; // en la segunda vuelta
+// Búsquedas web por parte en la primera vuelta. Con marca y modelo seguros se busca más el mismo modelo en Bolivia (la evidencia
+// que más vale). Sin modelo seguro se hace una búsqueda corta por parte y, si no alcanza, se pide la etiqueta en vez de gastar más.
+const BUSQ_12 = { origen: 1, bolivia: 2, parecidos: 1 };
+const BUSQ_12_SIN_ID = { origen: 1, bolivia: 1, parecidos: 1 };
+const BUSQ_12_MAS = { origen: 2, bolivia: 2, parecidos: 1 }; // en la segunda vuelta (solo con modelo seguro)
+const PRECAUCION_MICRO = 120000; // una cotización nueva, con su segunda vuelta, no pasa de US$ 0,12
+const CASO_MAX_MICRO = 300000; // una cotización con sus mejoras por etiqueta no pasa de US$ 0,30 en total
+const MEJORA_MS = DIA; // la mejora con la etiqueta se puede hacer hasta 24 h después de la primera respuesta
 const AMPLIAR_HASTA_12 = 55000; // la segunda vuelta solo empieza si la primera terminó antes de los 55 s
 const PLAZO_12 = 110000; // tope de tiempo de toda la investigación del motor 1.2
 const enBs = (x, tc) => ["BOB", "BS"].includes(x.moneda) ? x.precio : x.moneda === "USD" ? x.precio * tc : x.moneda === "EUR" ? x.precio * tc * 1.08 : x.moneda === "GBP" ? x.precio * tc * 1.27 : 0;
@@ -666,7 +677,7 @@ const microLlamada = (u) => {
 const RESERVA_MICRO = 100000; // US$ 0,10
 const MAX_COTIZACION_MICRO = 300000; // US$ 0,30 por cotización, como máximo
 const AMPLIAR_DIA = 0.85, AMPLIAR_TOTAL = 0.95;
-const PEOR_LLAMADA = { identificar: 4000, buscar: 60000, ampliar: 150000, origen: 30000, bolivia: 30000, parecidos: 20000, sintesis: 6000, mas: 40000 }; // si una llamada se corta sin decir cuánto costó, se cuenta este máximo
+const PEOR_LLAMADA = { identificar: 4000, buscar: 60000, ampliar: 150000, origen: 30000, bolivia: 30000, parecidos: 20000, sintesis: 6000, mas: 30000 }; // si una llamada se corta sin decir cuánto costó, se cuenta este máximo
 const PARTE_GRATIS_DIA = 0.6, PARTE_GRATIS_TOTAL = 0.85; // los gratis tienen su propio cupo: como máximo 60 % del día y 85 % del saldo
 const numEnv = (v, d) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : d; };
 const presupuesto = (env) => ({ dia: Math.round(numEnv(env.PRESUPUESTO_DIARIO_USD, 2) * 1e6), total: Math.round(numEnv(env.PRESUPUESTO_TOTAL_USD, 4) * 1e6) });
@@ -691,21 +702,22 @@ async function estadoGasto(env) {
 /* ---------- intentos de cotización: reservas, plazo y costo real ---------- */
 // Cada intento reserva TODO junto en una sola transacción: cupo del cliente, tope diario del sitio y presupuesto en dinero.
 // O se reserva todo, o nada. Queda anotado en «intentos» para poder devolverlo o ajustarlo después, aunque el servidor se caiga.
-async function reservarTodo(env, request, u, I, pk, v, pagado, dia) {
+// conCupo = false: mejora con etiqueta de una cotización que ya descontó su cupo (solo se reserva plata, no otro cupo).
+async function reservarTodo(env, request, u, I, pk, v, pagado, dia, conCupo = true) {
   const P = presupuesto(env), topeDia = Number(env.TOPE_DIARIO) || 60, R = RESERVA_MICRO, g = pagado ? 0 : 1;
   const cupo = "(SELECT COALESCE((SELECT usadas FROM uso WHERE uid=? AND periodo=?), 0)) < ?";
   const glob = "(SELECT COALESCE((SELECT n FROM uso_global WHERE dia=?), 0)) < ?";
   const plata = (k) => `(SELECT COALESCE((SELECT micro FROM presup WHERE k='${k}'), 0)) + ? <= ?`;
   const condG = g ? ` AND ${plata("dg" + dia)} AND ${plata("tg")}` : "";
-  const ins = `INSERT INTO intentos (id, k, uid, ts, periodo, dia, gratis, res_micro, estado, op) SELECT ?,?,?,?,?,?,?,?,'activo',NULL
-    WHERE EXISTS (SELECT 1 FROM pedidos WHERE k=? AND intento=? AND estado='procesando') AND ${cupo} AND ${glob} AND ${plata("d" + dia)} AND ${plata("t")}${condG}`;
-  const binds = [I, pk, u.id, Date.now(), v.periodo, dia, g, R, pk, I, u.id, v.periodo, v.p.lim, dia, topeDia, R, P.dia, R, P.total];
+  const ins = `INSERT INTO intentos (id, k, uid, ts, periodo, dia, gratis, res_micro, estado, op, cupo) SELECT ?,?,?,?,?,?,?,?,'activo',NULL,?
+    WHERE EXISTS (SELECT 1 FROM pedidos WHERE k=? AND intento=? AND estado='procesando')${conCupo ? ` AND ${cupo} AND ${glob}` : ""} AND ${plata("d" + dia)} AND ${plata("t")}${condG}`;
+  const binds = [I, pk, u.id, Date.now(), v.periodo, dia, g, R, conCupo ? 1 : 0, pk, I, ...(conCupo ? [u.id, v.periodo, v.p.lim, dia, topeDia] : []), R, P.dia, R, P.total];
   if (g) binds.push(R, Math.floor(P.dia * PARTE_GRATIS_DIA), R, Math.floor(P.total * PARTE_GRATIS_TOTAL));
   const si = "EXISTS (SELECT 1 FROM intentos WHERE id=?)";
   const sumar = (k) => env.DB.prepare(`INSERT INTO presup (k, micro) SELECT ?, ? WHERE ${si} ON CONFLICT(k) DO UPDATE SET micro = micro + excluded.micro`).bind(k, R, I);
   const st = [env.DB.prepare(ins).bind(...binds),
-    env.DB.prepare(`INSERT INTO uso (uid, periodo, usadas) SELECT ?, ?, 1 WHERE ${si} ON CONFLICT(uid, periodo) DO UPDATE SET usadas = usadas + 1`).bind(u.id, v.periodo, I),
-    env.DB.prepare(`INSERT INTO uso_global (dia, n) SELECT ?, 1 WHERE ${si} ON CONFLICT(dia) DO UPDATE SET n = n + 1`).bind(dia, I),
+    ...(conCupo ? [env.DB.prepare(`INSERT INTO uso (uid, periodo, usadas) SELECT ?, ?, 1 WHERE ${si} ON CONFLICT(uid, periodo) DO UPDATE SET usadas = usadas + 1`).bind(u.id, v.periodo, I),
+      env.DB.prepare(`INSERT INTO uso_global (dia, n) SELECT ?, 1 WHERE ${si} ON CONFLICT(dia) DO UPDATE SET n = n + 1`).bind(dia, I)] : []),
     sumar("d" + dia), sumar("t")];
   if (g) st.push(sumar("dg" + dia), sumar("tg"));
   if (falla(env, request, "reserva")) st.push(env.DB.prepare(SQL_FALLA));
@@ -713,8 +725,8 @@ async function reservarTodo(env, request, u, I, pk, v, pagado, dia) {
   if (await uno(env, "SELECT 1 AS x FROM intentos WHERE id=?", I)) return null;
   // no alcanzó: se dice exactamente por qué (nada quedó reservado)
   if (!(await uno(env, "SELECT 1 AS x FROM pedidos WHERE k=? AND intento=? AND estado='procesando'", pk, I))) return "cancelada";
-  if ((await uno(env, "SELECT COALESCE((SELECT usadas FROM uso WHERE uid=? AND periodo=?),0) AS n", u.id, v.periodo)).n >= v.p.lim) return "sin_cupo";
-  if ((await uno(env, "SELECT COALESCE((SELECT n FROM uso_global WHERE dia=?),0) AS n", dia)).n >= topeDia) return "tope_dia";
+  if (conCupo && (await uno(env, "SELECT COALESCE((SELECT usadas FROM uso WHERE uid=? AND periodo=?),0) AS n", u.id, v.periodo)).n >= v.p.lim) return "sin_cupo";
+  if (conCupo && (await uno(env, "SELECT COALESCE((SELECT n FROM uso_global WHERE dia=?),0) AS n", dia)).n >= topeDia) return "tope_dia";
   return "presupuesto";
 }
 // Amplía la reserva de un intento activo (segunda vuelta). Todo o nada, en una transacción: solo si el día y el saldo
@@ -737,7 +749,7 @@ async function ampliarReserva(env, I, extra, pagado, dia) {
 async function liberarIntento(env, I, estado, estadoPedido) {
   const op = rid(6), marca = "EXISTS (SELECT 1 FROM intentos WHERE id=? AND op=?)";
   const st = [env.DB.prepare("UPDATE intentos SET estado=?, op=? WHERE id=? AND estado='activo'").bind(estado, op, I),
-    env.DB.prepare(`UPDATE uso SET usadas = usadas - 1 WHERE usadas > 0 AND uid=(SELECT uid FROM intentos WHERE id=?) AND periodo=(SELECT periodo FROM intentos WHERE id=?) AND ${marca}`).bind(I, I, I, op)];
+    env.DB.prepare(`UPDATE uso SET usadas = usadas - 1 WHERE usadas > 0 AND uid=(SELECT uid FROM intentos WHERE id=?) AND periodo=(SELECT periodo FROM intentos WHERE id=?) AND (SELECT COALESCE(cupo,1) FROM intentos WHERE id=?)=1 AND ${marca}`).bind(I, I, I, I, op)];
   if (estadoPedido) st.push(env.DB.prepare(`UPDATE pedidos SET estado=?, ts=? WHERE intento=? AND estado='procesando' AND ${marca}`).bind(estadoPedido, Date.now(), I, I, op));
   await env.DB.batch(st);
 }
@@ -762,9 +774,12 @@ async function cotizar(env, u, body, request) {
   for (const m of imgs) { let b; try { b = Uint8Array.from(atob(m[2].slice(0, 64)), (c) => c.charCodeAt(0)); } catch (e) { b = null; } if (!b || tipoImagen(b.buffer) !== m[1]) return errc("Esa foto no se pudo leer. Prueba con otra.", 400, "foto"); }
   const p = body.params && typeof body.params === "object" && !Array.isArray(body.params) ? body.params : {};
   if (!imgs.length && !limpio(p.notas, 200)) return errc("Saca una foto o escribe qué producto es.", 400, "foto");
+  // «refina»: mejorar una cotización que ya tienes con la foto de la etiqueta (o el modelo escrito). Es la MISMA cotización.
+  const refina = typeof body.refina === "string" && /^[0-9a-f]{16}$/.test(body.refina) ? body.refina : null;
+  if (body.refina !== undefined && body.refina !== null && !refina) return errc("No encontré esa cotización.", 404, "sin_caso");
 
   const pk = u.id + ":" + reqId, I = rid(8), ahora0 = Date.now(), lease = leaseMs(env);
-  const hash = await sha(JSON.stringify([imgs.map((m) => m[0]), p])); // la misma clave con otra foto o datos no vale
+  const hash = await sha(JSON.stringify([imgs.map((m) => m[0]), p, refina])); // la misma clave con otra foto o datos no vale
   await run(env, "DELETE FROM pedidos WHERE ts < ? AND estado<>'procesando'", ahora0 - 2 * DIA).catch(() => {});
   await barrer(env);
   // Tomar el pedido: o es nuevo, o se reintenta uno que falló / se canceló / quedó abandonado. Nunca dos intentos vivos a la vez.
@@ -779,18 +794,44 @@ async function cotizar(env, u, body, request) {
       ahora0, hash, I, ahora0 + lease, pk, pd.estado, pd.intento);
     if (!mio) return errc("Esta cotización todavía se está procesando. Espera unos segundos.", 409, "procesando");
   }
+  let caso = null, base = null, conCupo = true, previo = null, cerrojo = 0;
   // Un pedido que no llegó a reservar nada se cierra como fallido (se puede reintentar con el mismo número).
-  const cerrarSinCobro = async (m, s, codigo) => { await run(env, "UPDATE pedidos SET estado='fallida', ts=? WHERE k=? AND intento=?", Date.now(), pk, I).catch(() => {}); return errc(m, s, codigo); };
+  const cerrarSinCobro = async (m, s, codigo) => {
+    await run(env, "UPDATE pedidos SET estado='fallida', ts=? WHERE k=? AND intento=?", Date.now(), pk, I).catch(() => {});
+    if (cerrojo) await run(env, "UPDATE cotizaciones SET refinando=NULL WHERE id=? AND refinando=?", caso, cerrojo).catch(() => {});
+    return errc(m, s, codigo);
+  };
 
   const fallas = await uno(env, "SELECT COUNT(*) AS n FROM cotizaciones WHERE uid=? AND ok=0 AND ts > ?", u.id, Date.now() - 30 * 6e4).catch(() => null);
   if (fallas && fallas.n >= 3) return cerrarSinCobro("Hubo varias fotos que no se pudieron cotizar seguidas. Espera unos 30 minutos y prueba con una foto clara de la etiqueta (marca y modelo).", 429, "abuso");
   if (!(await limite(env, "cotizar", u.id, 6, 6e4))) return cerrarSinCobro("Vas muy rápido. Espera un minuto.", 429, "abuso");
+  // Mejora con la etiqueta: mismo caso. Si el caso ya dio un resultado útil, no descuenta otro cupo. Una mejora útil incluida
+  // (dos intentos si la primera foto no alcanzó para dar precio), dentro de 24 h y sin pasar de US$ 0,30 en todo el caso.
+  if (refina) {
+    const o = await uno(env, "SELECT id, caso FROM cotizaciones WHERE id=? AND uid=?", refina, u.id);
+    if (!o) return cerrarSinCobro("No encontré esa cotización.", 404, "sin_caso");
+    caso = o.caso || o.id;
+    const k = await uno(env, `SELECT MIN(ts) AS t0, COALESCE(SUM(usd),0) AS usd, COALESCE(SUM(ok),0) AS utiles, COALESCE(SUM(COALESCE(cobro, ok)),0) AS cobradas,
+      COALESCE(SUM(CASE WHEN id<>? AND ok=1 THEN 1 ELSE 0 END),0) AS mejoras, MAX(CASE WHEN id=? THEN ok END) AS ok0
+      FROM cotizaciones WHERE uid=? AND (caso=? OR id=?)`, caso, caso, u.id, caso, caso);
+    if (!k || !k.t0 || ahora0 - k.t0 > MEJORA_MS) return cerrarSinCobro("Pasaron más de 24 horas desde esta cotización. Para actualizar el precio, haz una cotización nueva.", 410, "caso_vencido");
+    if (k.mejoras >= (k.ok0 ? 1 : 2)) return cerrarSinCobro("Ya usaste la mejora incluida en esta cotización. Si quieres, haz una cotización nueva.", 429, "sin_mejoras");
+    if (Math.round(k.usd * 1e6) + RESERVA_MICRO > CASO_MAX_MICRO) return cerrarSinCobro("Esta cotización ya investigó todo lo que se puede. Si quieres, haz una cotización nueva.", 429, "caso_tope");
+    const b0 = await uno(env, "SELECT datos FROM cotizaciones WHERE uid=? AND (caso=? OR id=?) AND datos IS NOT NULL ORDER BY ts DESC LIMIT 1", u.id, caso, caso);
+    try { base = b0 && JSON.parse(b0.datos); } catch (e) { base = null; }
+    if (!base || !base.res) return cerrarSinCobro("Esta cotización es anterior al cambio y no se puede mejorar. Haz una cotización nueva.", 410, "caso_vencido");
+    previo = k; conCupo = !k.cobradas; // si el caso ya descontó una cotización, la mejora no descuenta otra
+    // nunca dos mejoras a la vez del mismo caso (dos pestañas, doble toque con otra foto)
+    if (!(await uno(env, "UPDATE cotizaciones SET refinando=? WHERE id=? AND uid=? AND COALESCE(refinando,0) < ? RETURNING id", ahora0 + lease, caso, u.id, ahora0)))
+      return cerrarSinCobro("Ya estoy mejorando esta cotización. Espera unos segundos.", 409, "mejorando");
+    cerrojo = ahora0 + lease;
+  }
   const v = vigente(u), pagado = v.k !== "gratis" || !!u.admin, dia = diaDe(env, request);
   let falta;
-  try { falta = await reservarTodo(env, request, u, I, pk, v, pagado, dia); }
+  try { falta = await reservarTodo(env, request, u, I, pk, v, pagado, dia, conCupo); }
   catch (e) { console.error("reservar", String(e)); return cerrarSinCobro("No pude empezar la cotización. No se te descontó nada; intenta de nuevo.", 503, "reserva"); }
   if (falta === "sin_cupo") return cerrarSinCobro(v.k === "gratis" ? "Usaste tus 3 cotizaciones gratis de esta semana. Se renuevan el lunes." : `Llegaste a tus ${v.p.lim} cotizaciones de este periodo.`, 429, "sin_cupo");
-  if (falta === "cancelada") return errc("Cancelaste esta cotización. No se te descontó nada.", 409, "cancelada");
+  if (falta === "cancelada") { if (cerrojo) await run(env, "UPDATE cotizaciones SET refinando=NULL WHERE id=? AND refinando=?", caso, cerrojo).catch(() => {}); return errc("Cancelaste esta cotización. No se te descontó nada.", 409, "cancelada"); }
   if (falta === "tope_dia") return cerrarSinCobro("Cuantito llegó a su límite de hoy. Vuelve mañana; no se te descontó nada.", 503, "tope_dia");
   if (falta) return cerrarSinCobro(pagado ? "Cuantito llegó a su presupuesto de hoy. Vuelve mañana; no se te descontó nada." : "Hoy hay mucha demanda y las cotizaciones gratis se pausaron hasta mañana. Los planes pagados tienen prioridad. No se te descontó nada.", 503, "presupuesto");
   if (falla(env, request, "tras-reserva")) throw new Error("corte simulado después de reservar"); // simula que el servidor se cae aquí
@@ -798,10 +839,12 @@ async function cotizar(env, u, body, request) {
   // Motor: el 1.2 (rápido) por defecto. MOTOR=1.1 en Cloudflare vuelve al anterior sin cambiar código.
   // El dueño puede elegir el motor en cada cotización para compararlos (y las pruebas locales con un encabezado).
   const pedido = (pruebas(env) && request.headers.get("x-prueba-motor")) || (u.admin && typeof p.motor === "string" ? p.motor : "");
-  const motor = ["1.1", "1.2"].includes(pedido) ? pedido : env.MOTOR === "1.1" ? "1.1" : "1.2";
+  const motor = refina ? "1.2" : ["1.1", "1.2"].includes(pedido) ? pedido : env.MOTOR === "1.1" ? "1.1" : "1.2"; // la mejora con etiqueta siempre usa la vía corta
   const t0 = Date.now(), fin0 = t0 + (motor === "1.2" ? PLAZO_12 : PLAZO_MS), cid = rid(8);
   let ok = 0, micro = 0, incierto = false, busq = 0, tin = 0, tout = 0, res = null, porque = "", reservado = RESERVA_MICRO, ampliada = "", cancelada = false;
-  let clave = null, reutilizado = false, idSeguro = false;
+  let clave = null, reutilizado = false, idSeguro = false, pideEtiqueta = false, otro = false, sinCambio = false;
+  // ¿Es el mismo modelo? (marca + modelo normalizados; uno puede contener al otro: «PABS 20-Li E6» y «Parkside PABS 20-Li E6»)
+  const mismo = (a, b) => { const x = normal(`${a && a.marca || ""} ${a && a.modelo || ""}`), y = normal(`${b && b.marca || ""} ${b && b.modelo || ""}`); return !!x && !!y && (x === y || x.includes(y) || y.includes(x)); };
   // Tiempos (desde que llegó el pedido) y costo de cada paso, para medir el motor con datos reales.
   const T = { m: motor }, C = {}, desde = (k) => { T[k] = Date.now() - ahora0; };
   const costoPaso = async (k, fn) => { const m0 = micro; try { return await fn(); } finally { C[k] = (C[k] || 0) + micro - m0; } };
@@ -858,6 +901,8 @@ async function cotizar(env, u, body, request) {
       } else { incierto = incierto || ri.status >= 500; }
     } catch (e) { /* si falla, se hace la búsqueda completa */ } });
     desde("id");
+    // La etiqueta es de OTRO producto: no se mezcla con la cotización anterior. Se avisa y no se cobra.
+    if (refina && base.seguro && idSeguro && !mismo(base.res, idt)) { otro = true; throw new Error("la etiqueta es de otro producto"); }
     if (clave && !privado && !(u.admin && pedido)) { // al comparar motores, el dueño investiga de verdad (no usa el catálogo)
       const c = await uno(env, "SELECT datos FROM catalogo WHERE clave=? AND ts > ?", clave, Date.now() - VIGENCIA);
       if (c) { try { res = validarRes(JSON.parse(c.datos), true); reutilizado = !!res && res.nivel !== "no_cotizable"; } catch (e) { res = null; } }
@@ -872,6 +917,16 @@ async function cotizar(env, u, body, request) {
       if (micro + PEOR_LLAMADA.origen + PEOR_LLAMADA.bolivia + PEOR_LLAMADA.parecidos + PEOR_LLAMADA.sintesis > reservado) throw new Error("sin reserva para buscar");
       await avisar("buscando");
       const partes = { origen: [], bolivia: [], parecidos: [] };
+      // Mejora: se parte de lo que ya se encontró (no se repite). Si la etiqueta confirma OTRO modelo que el que se supuso,
+      // los precios «del mismo modelo» de antes ya no valen; los parecidos de otras marcas sí.
+      if (refina) {
+        const r0 = base.res, fs = Array.isArray(r0.fuentes) ? r0.fuentes : [], guarda = !idSeguro || mismo(r0, idt);
+        for (const f of fs) if (f && f.url) vistas.add(f.url);
+        const intl = fs.filter((f) => f.tipo === "internacional"), loc = fs.filter((f) => f.tipo === "local"), par = fs.filter((f) => f.tipo === "parecido");
+        if (guarda && intl.length) partes.origen.push({ fuentes: intl, origen: r0.origen, producto: r0.producto, marca: r0.marca, modelo: r0.modelo, categoria: r0.categoria, beneficios: r0.beneficios, titulo: r0.titulo, descripcion: r0.descripcion, busqueda: r0.busqueda });
+        if (guarda && loc.length) partes.bolivia.push({ fuentes: loc, marketplace_bs: r0.marketplace_bs });
+        if (par.length) partes.parecidos.push({ fuentes: par, similares_bs: r0.similares_bs });
+      }
       let pre = null;
       const parte = async (tipo, texto, maxB, conFotos, peor) => {
         const messages = [{ role: "user", content: [...(conFotos ? fotos : []), { type: "text", text: texto }] }];
@@ -918,16 +973,26 @@ async function cotizar(env, u, body, request) {
         } catch (e) { console.error("sintesis:", String(e && e.message || e).slice(0, 200)); return null; }
       };
       const fotosPara = !idSeguro; // con el modelo seguro, Bolivia y parecidos se buscan por nombre (más rápido); el origen siempre ve la foto
-      const n1 = await costoPaso("busq", () => ronda([["origen", BUSQ_12.origen, true, "origen"], ["bolivia", BUSQ_12.bolivia, fotosPara, "bolivia"], ["parecidos", BUSQ_12.parecidos, fotosPara, "parecidos"]]));
+      const B = idSeguro ? BUSQ_12 : BUSQ_12_SIN_ID;
+      const fx = (f) => ({ url: f.url, precio: f.precio, moneda: f.moneda });
+      const MOTIVO = ["el cliente mandó la foto de la etiqueta (o escribió el modelo) para confirmar marca, modelo y precio"];
+      // mejora: una búsqueda corta de origen y de Bolivia; los parecidos solo si antes no había
+      const tareas = refina
+        ? [["origen", 1, true, "origen", unirFuentes(partes.origen).map(fx), MOTIVO], ["bolivia", 1, fotosPara, "bolivia", unirFuentes(partes.bolivia).map(fx), MOTIVO],
+          ...(partes.parecidos.length ? [] : [["parecidos", 1, fotosPara, "parecidos"]])]
+        : [["origen", B.origen, true, "origen"], ["bolivia", B.bolivia, fotosPara, "bolivia"], ["parecidos", B.parecidos, fotosPara, "parecidos"]];
+      const n1 = await costoPaso("busq", () => ronda(tareas));
       desde("busq");
       if (!n1) throw new Error("ninguna búsqueda respondió");
       if (!(await vivo())) { cancelada = true; throw new Error("cancelada por el cliente"); }
       await avisar("verificando");
       res = terminar(unirPartes(partes, idt, await costoPaso("sint", sintetizar), tcv));
       desde("sint");
-      // Segunda vuelta dirigida: solo si las fuentes no alcanzan o se contradicen, y si queda tiempo y margen.
+      // Segunda vuelta dirigida: solo con marca y modelo seguros (sin modelo, buscar más es adivinar: se pide la etiqueta),
+      // solo si las fuentes no alcanzan o se contradicen, y sin pasar de US$ 0,12 en total. La mejora no tiene segunda vuelta.
       const faltas = faltaEvidencia(res, idSeguro, tcv);
-      if (faltas.length) {
+      if (faltas.length && (refina || !idSeguro)) { pideEtiqueta = !idSeguro; if (!refina) ampliada = "pide_etiqueta"; }
+      else if (faltas.length) {
         const quiere = new Set();
         for (const f of faltas) {
           if (/Bolivia/.test(f)) { quiere.add("bolivia"); if (!res.fuentes.some((x) => x.tipo === "parecido")) quiere.add("parecidos"); }
@@ -935,13 +1000,15 @@ async function cotizar(env, u, body, request) {
           if (/verificables del modelo/.test(f)) quiere.add("bolivia");
         }
         if (!res.fuentes.some((x) => x.tipo === "local" && x.exacto)) quiere.add("bolivia"); // la evidencia local es la que más vale
-        const lista = [...quiere], peorMas = lista.length * PEOR_LLAMADA.mas + PEOR_LLAMADA.sintesis;
+        // en orden de importancia; si no caben todas en US$ 0,12, se busca solo lo más importante
+        const lista = ["bolivia", "origen", "parecidos"].filter((t) => quiere.has(t)), peorDe = (l) => l.length * PEOR_LLAMADA.mas + PEOR_LLAMADA.sintesis;
+        while (lista.length > 1 && micro + peorDe(lista) > PRECAUCION_MICRO) lista.pop();
         if (Date.now() - ahora0 > AMPLIAR_HASTA_12 || fin0 - Date.now() < 50000) ampliada = "sin_tiempo";
-        else if (micro + peorMas > MAX_COTIZACION_MICRO) ampliada = "sin_margen";
+        else if (micro + peorDe(lista) > PRECAUCION_MICRO) ampliada = "sin_margen";
         else if (!(await vivo())) { cancelada = true; throw new Error("cancelada por el cliente"); }
-        else if (!(await ampliarReserva(env, I, MAX_COTIZACION_MICRO - reservado, pagado, dia).catch((e) => { console.error("ampliar reserva", String(e)); return false; }))) ampliada = "sin_presupuesto";
+        else if (reservado < PRECAUCION_MICRO && !(await ampliarReserva(env, I, PRECAUCION_MICRO - reservado, pagado, dia).catch((e) => { console.error("ampliar reserva", String(e)); return false; }))) ampliada = "sin_presupuesto";
         else {
-          reservado = MAX_COTIZACION_MICRO;
+          reservado = Math.max(reservado, PRECAUCION_MICRO);
           // mientras se amplía, la app ya muestra lo que hay (como preliminar)
           const pn = rango(res.precio_nuevo_bs, true);
           if (res.nivel !== "no_cotizable" && medioR(pn)) { const a = pn.min || pn.max, b = pn.max || pn.min; await avisar("ampliando", { min: r10(a), max: r10(b), base: "revision", n: res.fuentes.length, producto: res.producto, marca: res.marca, s: Math.round((Date.now() - ahora0) / 1000) }); if (!T.pre) desde("pre"); }
@@ -957,6 +1024,9 @@ async function cotizar(env, u, body, request) {
         }
       }
       ok = res.nivel === "no_cotizable" ? 0 : 1;
+      if (!ok && !idSeguro) pideEtiqueta = true;
+      // la mejora no dio precio: se conserva el resultado anterior (no se cambia por uno sin sustento) y no se cobra
+      if (refina && !ok && base.res.nivel !== "no_cotizable") sinCambio = true;
       if (ok && clave && !privado && idSeguro && res.fuentes.length && (res.nivel === "alta" || res.nivel === "media"))
         await run(env, "INSERT OR REPLACE INTO catalogo (clave, marca, modelo, producto, datos, ts, usos) VALUES (?,?,?,?,?,?,0)", clave, res.marca, res.modelo, res.producto, JSON.stringify(res), Date.now());
     } else {
@@ -1012,24 +1082,41 @@ async function cotizar(env, u, body, request) {
   desde("total"); if (Object.keys(C).length) T.c = C;
   // Respuesta para el cliente (se guarda igual para devolverla si el celular se desconectó)
   let salida, status = 200;
-  if (!res) { salida = { error: "No pude cotizar esta vez. No se te descontó nada; intenta de nuevo o con otra foto.", codigo: "proveedor" }; status = 502; }
-  else if (res.nivel === "no_cotizable") salida = { text: JSON.stringify(res), noCotizable: true, gratis: true, id: cid };
-  else salida = { text: JSON.stringify(res), id: cid };
+  const elCaso = refina ? caso : cid;
+  // Plan Gratis: los errores también cuentan (3 por semana). En los planes pagados solo cuenta el resultado con precio.
+  // Nunca cuenta: si el cliente canceló, si la etiqueta era de otro producto o si la mejora es de un caso ya descontado.
+  const cuentaError = !pagado && !otro && !cancelada && conCupo, cobra = ok || cuentaError ? 1 : 0;
+  const sinDescuento = cuentaError ? "Se contó como una de tus 3 cotizaciones gratis de la semana." : "No se te descontó nada.";
+  if (otro) { salida = { error: `Esta foto parece de otro producto${idt && (idt.marca || idt.modelo) ? " (" + [idt.marca, idt.modelo].filter(Boolean).join(" ") + ")" : ""}. Para cotizarlo, haz una cotización nueva. No se te descontó nada.`, codigo: "otro_producto" }; status = 409; }
+  else if (!res) { salida = { error: refina ? "No pude mejorar la cotización esta vez. Tu resultado anterior sigue igual. " + sinDescuento : "No pude cotizar esta vez. " + sinDescuento + " Intenta de nuevo o con otra foto.", codigo: "proveedor", cobrada: !!cuentaError }; status = 502; }
+  else if (sinCambio) salida = { text: JSON.stringify(base.res), id: cid, caso: elCaso, sinCambio: true, aviso: "Con esa foto no encontré nada mejor. Te dejo el resultado anterior; no se te descontó otra cotización." };
+  else if (res.nivel === "no_cotizable") salida = { text: JSON.stringify(res), noCotizable: true, gratis: !cuentaError, cobrada: !!cuentaError, id: cid, caso: elCaso };
+  else salida = { text: JSON.stringify(res), id: cid, caso: elCaso, ...(refina ? { mejorada: true } : {}) };
   // Costo real: si alguna llamada se cortó sin decir cuánto costó, se deja como mínimo la reserva entera (no se adivina a la baja).
   const real = incierto ? Math.max(micro, reservado) : micro;
+  // ¿Se puede mejorar con la etiqueta? Mismo caso: si ya dio un resultado útil, la mejora no descuenta otra cotización.
+  const mostrado = sinCambio ? base.res : res;
+  if (mostrado && !otro) {
+    const ok0 = refina ? !!previo.ok0 : !!ok, mejoras = (refina ? previo.mejoras : 0) + (refina && ok ? 1 : 0);
+    const quedan = Math.max(0, (ok0 ? 1 : 2) - mejoras), gastado = (refina ? Math.round(previo.usd * 1e6) : 0) + real;
+    if (quedan && gastado + RESERVA_MICRO <= CASO_MAX_MICRO && (mostrado.nivel !== "alta" || pideEtiqueta))
+      salida.mejora = { pide: pideEtiqueta || mostrado.nivel === "no_cotizable", quedan, gratis: !!cobra || !!(refina && previo.cobradas), hasta: (refina ? previo.t0 : t0) + MEJORA_MS };
+  }
   // Cierre en UNA transacción: resultado del pedido, cupo (se devuelve si no hubo resultado útil), costo real y registro.
   // Si este intento ya no es el dueño del pedido (venció su plazo y otro lo tomó, o el cliente canceló), su resultado no se guarda
   // y su cupo ya se devolvió; igual anota lo que costó.
   const opF = rid(6), marcaF = "EXISTS (SELECT 1 FROM intentos WHERE id=? AND op=?)";
   const kd = "d" + dia, st = [];
   // el cupo se devuelve si no hubo resultado útil, o si este intento ya no es el dueño del pedido (canceló el cliente o venció)
-  st.push(env.DB.prepare(`UPDATE uso SET usadas = usadas - 1 WHERE uid=? AND periodo=? AND usadas > 0 AND EXISTS (SELECT 1 FROM intentos WHERE id=? AND estado='activo')
-    AND (? = 0 OR NOT EXISTS (SELECT 1 FROM pedidos WHERE k=? AND intento=? AND estado='procesando'))`).bind(u.id, v.periodo, I, ok, pk, I));
+  st.push(env.DB.prepare(`UPDATE uso SET usadas = usadas - 1 WHERE uid=? AND periodo=? AND usadas > 0 AND EXISTS (SELECT 1 FROM intentos WHERE id=? AND estado='activo' AND COALESCE(cupo,1)=1)
+    AND (? = 0 OR NOT EXISTS (SELECT 1 FROM pedidos WHERE k=? AND intento=? AND estado='procesando'))`).bind(u.id, v.periodo, I, cobra, pk, I));
   st.push(env.DB.prepare(`UPDATE pedidos SET estado=?, res=?, status=?, ts=? WHERE k=? AND intento=? AND estado='procesando'`).bind(res ? "completada" : "fallida", JSON.stringify(salida), status, Date.now(), pk, I),
     env.DB.prepare("UPDATE intentos SET estado='cerrado', real_micro=?, op=? WHERE id=? AND estado<>'cerrado'").bind(real, opF, I));
   for (const k of pagado ? [kd, "t"] : [kd, "t", "dg" + dia, "tg"]) st.push(env.DB.prepare(`UPDATE presup SET micro = MAX(0, micro + ?) WHERE k=? AND ${marcaF}`).bind(real - reservado, k, I, opF));
-  st.push(env.DB.prepare("INSERT INTO cotizaciones (id, uid, ts, ok, ms, modelo, tok_in, tok_out, busquedas, producto, confianza, fuentes, version, depto, usd, clave) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(cid, u.id, t0, ok, Date.now() - t0, MODELO, tin, tout, busq,
-    res ? res.producto : ("ERR " + porque).slice(0, 200), res ? res.nivel : null, res ? res.fuentes.length : 0, reutilizado ? "reutilizado" : (motor === "1.2" ? VERSION_12 : VERSION) + (ampliada ? "+ampliada:" + ampliada : ""), departamento(request, p), real / 1e6, clave));
+  st.push(env.DB.prepare("INSERT INTO cotizaciones (id, uid, ts, ok, ms, modelo, tok_in, tok_out, busquedas, producto, confianza, fuentes, version, depto, usd, clave, caso, datos, cobro) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(cid, u.id, t0, ok, Date.now() - t0, MODELO, tin, tout, busq,
+    res ? res.producto : ("ERR " + porque).slice(0, 200), res ? res.nivel : null, res ? res.fuentes.length : 0, (reutilizado ? "reutilizado" : (motor === "1.2" ? VERSION_12 : VERSION)) + (refina ? "+mejora" : "") + (ampliada ? "+ampliada:" + ampliada : ""), departamento(request, p), real / 1e6, clave,
+    elCaso, res && !sinCambio ? JSON.stringify({ res, seguro: idSeguro }) : null, conCupo ? cobra : 0));
+  if (cerrojo) st.push(env.DB.prepare("UPDATE cotizaciones SET refinando=NULL WHERE id=? AND refinando=?").bind(caso, cerrojo));
   st.push(env.DB.prepare("UPDATE cotizaciones SET tiempos=? WHERE id=?").bind(JSON.stringify(T), cid));
   if (falla(env, request, "final")) st.push(env.DB.prepare(SQL_FALLA));
   let guardado = false;
@@ -1439,13 +1526,19 @@ async function atender(ctx) {
       const dia = "date((ts/1000) - 14400, 'unixepoch')"; // día en hora de La Paz (UTC-4)
       const porDia = await todos(env, `SELECT ${dia} AS d, COUNT(*) AS n, SUM(ok) AS ok, SUM(tok_in) AS tin, SUM(tok_out) AS tout, SUM(busquedas) AS busq, ROUND(AVG(ms)) AS ms, SUM(usd) AS usd FROM cotizaciones WHERE ts > ? GROUP BY d ORDER BY d`, desde);
       const altas = await todos(env, `SELECT date((creado/1000) - 14400, 'unixepoch') AS d, COUNT(*) AS n FROM usuarios WHERE creado > ? GROUP BY d`, desde);
-      const ultimas = await todos(env, "SELECT c.ts, c.ok, c.ms, c.version, c.depto, c.producto, c.confianza, c.fuentes, c.busquedas, c.tok_in, c.tok_out, c.usd, c.tiempos, u.negocio, u.wa FROM cotizaciones c LEFT JOIN usuarios u ON u.id=c.uid ORDER BY c.ts DESC LIMIT 300");
+      const ultimas = await todos(env, "SELECT c.ts, c.ok, c.ms, c.version, c.depto, c.producto, c.confianza, c.fuentes, c.busquedas, c.tok_in, c.tok_out, c.usd, c.tiempos, COALESCE(c.caso, c.id) AS caso, c.cobro, u.negocio, u.wa FROM cotizaciones c LEFT JOIN usuarios u ON u.id=c.uid ORDER BY c.ts DESC LIMIT 300");
       // Motor anterior vs nuevo con datos reales: tiempos de cada paso (en ms, desde que llegó el pedido), costo y calidad.
       const motores = await todos(env, `SELECT CASE WHEN version LIKE 'motor-1.2%' THEN 'motor-1.2' WHEN version LIKE 'motor-1.1%' THEN 'motor-1.1' ELSE COALESCE(version, 'otro') END AS m,
         COUNT(*) AS n, SUM(ok) AS ok, ROUND(AVG(json_extract(tiempos, '$.total'))) AS total, ROUND(AVG(json_extract(tiempos, '$.pre'))) AS pre, ROUND(AVG(json_extract(tiempos, '$.id'))) AS id,
         ROUND(AVG(json_extract(tiempos, '$.busq'))) AS busq, ROUND(AVG(json_extract(tiempos, '$.sint'))) AS sint, ROUND(AVG(ms)) AS ms, AVG(usd) AS usd, MAX(usd) AS usdMax,
         SUM(confianza='alta') AS alta, SUM(confianza='media') AS media, SUM(confianza='baja') AS baja, ROUND(AVG(fuentes), 1) AS fuentes, SUM(version LIKE '%ampliada:si') AS ampl
         FROM cotizaciones WHERE ts > ? GROUP BY m ORDER BY m`, desde);
+      // Por cotización completa (caso): la foto inicial y la mejora con la etiqueta cuentan juntas. El costo por resultado útil
+      // incluye lo gastado en los casos que no dieron precio.
+      const casos = await uno(env, `SELECT COUNT(*) AS n, COALESCE(SUM(util),0) AS utiles, AVG(usd) AS usd, MAX(usd) AS usdMax, COALESCE(SUM(usd),0) AS total,
+        COALESCE(SUM(usd > 0.12),0) AS caros, COALESCE(SUM(mejoras > 0),0) AS mejorados, COALESCE(SUM(pidio),0) AS pidieron, AVG(intentos) AS intentos
+        FROM (SELECT COALESCE(caso, id) AS k, SUM(usd) AS usd, MAX(ok) AS util, COUNT(*) AS intentos, SUM(version LIKE '%+mejora%') AS mejoras, MAX(version LIKE '%pide_etiqueta%') AS pidio
+        FROM cotizaciones WHERE ts > ? GROUP BY k)`, desde);
       const top = await todos(env, "SELECT producto, COUNT(*) AS n FROM cotizaciones WHERE ok=1 AND ts > ? AND producto IS NOT NULL GROUP BY producto ORDER BY n DESC LIMIT 15", desde);
       const quienes = await todos(env, "SELECT u.negocio, u.wa, u.plan, COUNT(*) AS n, MAX(c.ts) AS ultima FROM cotizaciones c JOIN usuarios u ON u.id=c.uid WHERE c.ts > ? GROUP BY c.uid ORDER BY n DESC LIMIT 30", desde);
       for (const q of quienes) q.plan = planDe(q.plan);
@@ -1454,7 +1547,7 @@ async function atender(ctx) {
       const topDepto = await todos(env, "SELECT COALESCE(depto, 'Sin dato') AS depto, producto, COUNT(*) AS n FROM cotizaciones WHERE ok=1 AND ts > ? AND producto IS NOT NULL GROUP BY depto, producto ORDER BY depto, n DESC", desde);
       const reuso = await uno(env, "SELECT COUNT(*) AS n FROM cotizaciones WHERE version='reutilizado' AND ts > ?", desde);
       const catalogo = await uno(env, "SELECT COUNT(*) AS n FROM catalogo WHERE ts > ?", Date.now() - VIGENCIA);
-      return json({ dias, deptos, topDepto, reutilizadas: reuso.n, enCatalogo: catalogo.n, porDia, altas, ultimas, top, motores, quienes, planes: planes.map((x) => ({ plan: planDe(x.plan), n: x.n })), tc: TC_DEFECTO });
+      return json({ dias, deptos, topDepto, reutilizadas: reuso.n, enCatalogo: catalogo.n, porDia, altas, ultimas, top, motores, casos, quienes, planes: planes.map((x) => ({ plan: planDe(x.plan), n: x.n })), tc: TC_DEFECTO });
     }
     if (ruta === "/admin/catalogo" && M === "GET") {
       const q = "%" + normal(url.searchParams.get("q") || "") + "%";

@@ -29,8 +29,9 @@ Cada cambio que se guarda en GitHub se publica solo con `.github/workflows/publi
 `bash tests/correr.sh` (o `npm test`) levanta bases locales nuevas, una IA simulada y dos servidores (uno normal y otro con
 anti-robots y aprobación manual activados), y corre:
 - `tests/api.test.mjs`: seguridad, pagos, cupos, presupuesto, catálogo, idempotencia.
+- `tests/mejora-etiqueta.test.mjs`: pedir la etiqueta en vez de gastar, mejorar la misma cotización sin descontar otra, Gratis cuenta errores, otro producto, tope por caso.
 - `tests/reauditoria.test.mjs`: inventario atómico, cotización con cortes y cancelación, presupuesto, pagos y reversión, contraseña, 2 pasos, anti-robots, piloto.
-- `tests/navegador.cjs`, `tests/navegador-r2.cjs`, `tests/navegador-mas.cjs` y `tests/navegador-motor.cjs`: flujos en el navegador (cliente en celular, panel del dueño, cambio de cuenta, recargar a la mitad, registro desde /app y /negocio, botón «+» con cotización rápida y profunda, pasar del cotizador rápido al inventario, menú ☰ y barra del plan, resultado preliminar del motor 1.2). `SOLO_NAV=tests/archivo.cjs` corre solo uno. Con `CAPTURAS=carpeta` guarda capturas.
+- `tests/navegador.cjs`, `tests/navegador-r2.cjs`, `tests/navegador-mas.cjs`, `tests/navegador-motor.cjs` y `tests/navegador-etiqueta.cjs`: flujos en el navegador (cliente en celular, panel del dueño, cambio de cuenta, recargar a la mitad, registro desde /app y /negocio, botón «+» con cotización rápida y profunda, pasar del cotizador rápido al inventario, menú ☰ y barra del plan, resultado preliminar del motor 1.2, aviso y mejora con la etiqueta). `SOLO_NAV=tests/archivo.cjs` corre solo uno. Con `CAPTURAS=carpeta` guarda capturas.
 - `bash tests/ensayo-migracion.sh`: la versión publicada crea datos (con repetidos), la nueva se detiene sin borrar nada, el dueño resuelve, migra, y se vuelve atrás.
 En GitHub corren solas en cada PR y antes de publicar: si una falla, no se publica.
 
@@ -64,7 +65,7 @@ No hay recuperación automática por correo todavía. Procedimiento:
 
 ## Pagos
 - Aprueba solo con lo que ves en TU banco (no en la captura): banco, número de operación, monto y fecha. Banco + número de operación no se pueden usar dos veces. Si llegó menos que el precio del plan, no se puede activar: recházalo.
-- Para probar el cobro: paga el precio completo del plan (por ejemplo 40 Bs) a tu propio QR y apruébalo. Nunca pruebes con 1 Bs: el sistema no lo deja activar.
+- Para probar el cobro: paga el precio completo del plan (por ejemplo 49 Bs) a tu propio QR y apruébalo. Nunca pruebes con 1 Bs: el sistema no lo deja activar.
 - «Revertir» (devolución o depósito que no llegó) deja la cuenta como estaba y anula la comisión si no la pagaste. La devolución de dinero la haces tú desde tu banco.
 
 ## Presupuesto de IA
@@ -79,10 +80,22 @@ tienen prioridad, pero si se acaba el tope del día o el saldo, también se paus
 
 ## Motor de cotización (1.2)
 1. Identifica marca, modelo y variante (rápido, sin internet). Si ese modelo ya se investigó en los últimos 7 días (misma ciudad y dólar), sale del catálogo en segundos.
-2. Si no, lanza **tres búsquedas a la vez**: precio de origen (2 búsquedas), mismo modelo en Bolivia (2) y parecidos en Bolivia (1).
+2. Si no, lanza **tres búsquedas a la vez**: precio de origen (1 búsqueda), mismo modelo en Bolivia (2) y parecidos en Bolivia (1).
+   Si la foto no deja leer marca ni modelo: origen 1, Bolivia 1 y parecidos 1.
    Apenas hay un precio del **mismo modelo** con fuente, la app muestra un **resultado preliminar** (rango, sin decir si comprar o no).
 3. Una revisión final corta (sin internet) junta todo y decide; el resultado final reemplaza solo al preliminar.
-4. Solo si faltan fuentes o se contradicen: segunda vuelta dirigida (también en paralelo), dentro del presupuesto escalonado.
+4. Solo si faltan fuentes o se contradicen **y el modelo es seguro**: segunda vuelta dirigida (también en paralelo), que nunca pasa de US$ 0,12 por cotización.
+   Si el modelo NO es seguro, no gasta en una segunda vuelta: entrega lo que hay y **pide la foto de la etiqueta**.
+
+## Mejorar con la etiqueta (30-nov-2026)
+- Debajo de cada resultado que no es «alta» (y siempre que falta el modelo) sale «¿Quieres mayor precisión?»: foto de la etiqueta o marca y modelo escritos.
+- Es la **misma cotización** (columna `caso`): la primera mejora dentro de 24 h no descuenta otra. Si la primera no dio precio, se permiten 2 intentos.
+- Si la etiqueta es de otro producto, avisa (409 `otro_producto`) y no descuenta; para ese producto hay que hacer una cotización nueva.
+- Tope por cotización completa (foto + etiqueta): US$ 0,30. Umbral de precaución: US$ 0,12. Meta: US$ 0,06 por resultado útil (el panel marca ámbar arriba de 0,06 y rojo arriba de 0,08).
+- Sin fuentes verificables no se inventa precio: sale «Falta un dato para darte el precio» y se pide la etiqueta, conservando la cotización.
+- **Plan Gratis: 3 por semana y cada intento cuenta, también los errores** (cancelar no cuenta, mejorar no cuenta otra). **Planes pagados: los errores no cuentan.**
+- El panel tiene «Por cotización completa (foto + etiqueta)»: costo por caso, por resultado útil, cuántas pidieron etiqueta y cuántas se mejoraron.
+- Volver atrás: publicar el commit anterior en `pruebas`. La migración 9 solo agrega columnas (`caso`, `datos`, `refinando`, `cobro`, `intentos.cupo`); el código anterior las ignora.
 - La investigación sigue en el servidor aunque el celular cambie de pantalla o se desconecte; al volver, el resultado se recupera. Cuenta como una sola cotización.
 - Con confianza «baja», la app no dice BARATO/CARO: avisa que falta información.
 - Cada cotización guarda cuánto tardó cada paso y cuánto costó; el panel compara motor 1.1 vs 1.2 con datos reales y tiene «Comparar motores» (cotiza un producto con los dos a la vez).
