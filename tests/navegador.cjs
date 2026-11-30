@@ -65,7 +65,7 @@ const tel = () => String(71000000 + Math.floor(Math.random() * 8999999));
   await card.locator("text=Llegó, activar").click(); await d.waitForTimeout(300);
   ok((await d.textContent("#app")).includes("banco"), "Sin los datos del banco no activa");
   await card.locator("select").selectOption("bnb"); await card.locator("input[id^=ref-]").fill("OP" + Date.now());
-  await card.locator("input[id^=monto-]").fill("40"); await card.locator("text=Llegó, activar").click(); await d.waitForTimeout(300);
+  await card.locator("input[id^=monto-]").fill("49"); await card.locator("text=Llegó, activar").click(); await d.waitForTimeout(300);
   ok((await d.textContent("#app")).includes("casilla"), "Pide confirmar que vio el dinero en su banco");
   await card.locator("input[type=checkbox]").check(); await card.locator("text=Llegó, activar").click();
   await d.waitForSelector(".ov input[type=password]"); await foto(d, "06-dueno-confirma-clave");

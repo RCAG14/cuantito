@@ -51,6 +51,16 @@ input,select{width:100%;min-height:48px;padding:10px 12px;border:1px solid var(-
 .verd{padding:12px;border-radius:12px;font-weight:800}
 .verd.ganga{background:var(--gs);color:var(--ok)}.verd.justo{background:var(--soft);color:var(--ink)}.verd.caro{background:var(--warns);color:var(--warn)}.verd.ojo{background:var(--bads);color:var(--bad)}
 .note{padding:10px 12px;border-radius:12px;background:var(--warns);color:var(--warn);font-weight:600}
+.tip{margin:8px 0 4px;padding:10px 12px;border-radius:12px;background:var(--soft);font-size:14px;line-height:1.4}
+.mejora{padding:14px;border-radius:16px;border:1px solid var(--line);background:var(--soft);display:grid;gap:10px}
+.mejora.pide{border:2px solid var(--warn)}
+.mejora h3{margin:0;font-size:18px;display:flex;gap:8px;align-items:center}
+.mejora p{margin:0;font-size:14px}
+.mej-cam{display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px;border:1.5px dashed var(--line);border-radius:14px;font-weight:800;cursor:pointer;background:var(--card)}
+.mej-cam:focus-within{outline:3px solid var(--line)}
+.mej-mod{display:flex;gap:8px}.mej-mod input{flex:1;min-width:0}
+.mej-ok{color:var(--ok);font-weight:700;font-size:13px}
+.pill-mej{background:var(--gs);color:var(--ok)}
 .fuentes{margin:0;padding:0;list-style:none;display:grid;gap:6px}
 .fuentes li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}
 .fuentes a{word-break:break-word}

@@ -32,7 +32,7 @@ const nuevoTel = () => String(72000000 + Math.floor(Math.random() * 999999));
       ok(cot.s === 503 && cot.j.codigo === "mantenimiento", "en mantenimiento no se cotiza (503)");
       ok((await pagar(c, "pro")).s === 503, "en mantenimiento no se reciben pagos");
       await dueno("/admin/confirmar", { m: "POST", b: { pass: D.dueno.pass } });
-      ok((await dueno("/admin/pago", { m: "POST", b: { id: D.pago, accion: "aprobar", banco: "bnb", ref: "ENSAYO1", monto: 40, fecha: new Date().toISOString().slice(0, 10) } })).s === 503, "en mantenimiento no se aprueban pagos");
+      ok((await dueno("/admin/pago", { m: "POST", b: { id: D.pago, accion: "aprobar", banco: "bnb", ref: "ENSAYO1", monto: 49, fecha: new Date().toISOString().slice(0, 10) } })).s === 503, "en mantenimiento no se aprueban pagos");
       // el dueño resuelve a mano: rechaza el pago repetido y quita el correo repetido de la otra cuenta
       ok((await dueno("/admin/pago", { m: "POST", b: { id: "duplicado1", accion: "rechazar", nota: "repetido" } })).s === 200, "el dueño rechaza el pago repetido");
       const otro = res.j.usuarios.find((u) => u.wa === D.otro.wa);
@@ -41,7 +41,7 @@ const nuevoTel = () => String(72000000 + Math.floor(Math.random() * 999999));
       ok(mg.s === 200 && mg.j.ok === true, "al reintentar, la actualización se aplica: " + JSON.stringify(mg.j).slice(0, 160));
       ok(!((await dueno("/admin/resumen")).j.migracionesFallidas || []).length, "todas las migraciones se aplicaron");
       ok((await dueno("/admin/resumen")).j.pagos.some((x) => x.id === D.pago && x.estado === "pendiente"), "el pago pendiente de antes sigue ahí");
-      const a = await dueno("/admin/pago", { m: "POST", b: { id: D.pago, accion: "aprobar", banco: "bnb", ref: "ENSAYO1", monto: 40, fecha: new Date(Date.now() - 4 * 36e5).toISOString().slice(0, 10) } });
+      const a = await dueno("/admin/pago", { m: "POST", b: { id: D.pago, accion: "aprobar", banco: "bnb", ref: "ENSAYO1", monto: 49, fecha: new Date(Date.now() - 4 * 36e5).toISOString().slice(0, 10) } });
       ok(a.s === 200, "se aprueba con la versión nueva");
       ok((await c("/me")).j.me.plan === "personal", "el cliente tiene su plan");
       ok((await c("/cotizar", { m: "POST", b: { request_id: "ensayo-" + Date.now(), images: [], params: { notas: "taladro" } } })).s === 200, "cotiza con la versión nueva");

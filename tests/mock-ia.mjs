@@ -10,6 +10,8 @@
 //   POCAS     -> la primera vuelta trae 1 sola fuente: debe ampliarse; la segunda vuelta trae fuentes locales e internacionales
 //   CONTRA    -> la primera vuelta trae el mismo modelo a 40 y a 400 EUR: debe ampliarse para decidir
 //   NADA      -> precios sin ninguna fuente verificable: no se da precio (no_cotizable), ni en la segunda vuelta
+//   GENERICO  -> la foto no deja leer marca ni modelo (identificación no segura); la primera vuelta trae 1 sola fuente exacta
+//   OTROPROD  -> la foto (de etiqueta) es de otro producto: Bosch GSR 12V
 // La segunda vuelta (presupuesto escalonado) se reconoce porque la pregunta dice «segunda vuelta».
 // Motor 1.2: cada parte dice «PARTE: origen|bolivia|parecidos|sintesis» y la IA simulada responde solo esa parte.
 // Con MOCK_LATENCIA=1 imita tiempos de respuesta (modelo aproximado, NO medido): sirve para comparar la forma de los motores.
@@ -42,17 +44,17 @@ function latencia(j, parteM, maxUses) {
   return 2500 + foto + busq * 4500 + (medio ? 4000 : 0) + (parteM ? 0 : 3000); // la respuesta completa (motor 1.1) escribe mucho más
 }
 const RES = (urls) => ({ type: "web_search_tool_result", tool_use_id: "s1", content: urls.map((url) => ({ type: "web_search_result", url, title: "x" })) });
-function responderParte(r, parte, esc, segunda, maxUses) {
+function responderParte(r, parte, esc, segunda, maxUses, gen) {
   const n = normal, f = n.fuentes;
   let txt, urls = [], busq = Math.min(maxUses, 2);
   if (parte === "origen") {
     urls = [f[0].url, f[1].url];
-    const fu = esc === "NADA" ? [] : esc === "POCAS" && !segunda ? [f[0]] : esc === "CONTRA" && !segunda ? [f[0], { ...f[1], precio: 400 }] : esc === "CONTRA" ? [f[1]] : [f[0], f[1]];
+    const fu = esc === "NADA" ? [] : (esc === "POCAS" || gen) && !segunda ? [f[0]] : esc === "CONTRA" && !segunda ? [f[0], { ...f[1], precio: 400 }] : esc === "CONTRA" ? [f[1]] : [f[0], f[1]];
     const base = { producto: n.producto, marca: n.marca, modelo: n.modelo, categoria: n.categoria, origen: n.origen, fuentes: fu, beneficios: n.beneficios, colores: [], piezas_esperadas: [], titulo: n.titulo, descripcion: n.descripcion, busqueda: n.busqueda, contradictorio: esc === "CONTRA" && !segunda, nota: "" };
     txt = esc === "FALLA" ? "no encontré nada" : esc === "SINPRECIO" ? JSON.stringify({ ...base, origen: {}, fuentes: fu.map((x) => ({ ...x, precio: 0 })) }) : esc === "RARO" ? JSON.stringify(raro) : JSON.stringify(base);
   } else if (parte === "bolivia") {
     urls = esc === "POCAS" && segunda ? ["https://tienda.com.bo/mismo"] : [];
-    const fu = esc === "NADA" ? [] : esc === "POCAS" && segunda ? [{ url: "https://tienda.com.bo/mismo", tienda: "Tienda BO", precio: 640, moneda: "BOB", tipo: "local", exacto: true }] : [f[3]];
+    const fu = esc === "NADA" || (gen && !segunda) ? [] : esc === "POCAS" && segunda ? [{ url: "https://tienda.com.bo/mismo", tienda: "Tienda BO", precio: 640, moneda: "BOB", tipo: "local", exacto: true }] : [f[3]];
     txt = esc === "FALLA" ? "nada" : JSON.stringify({ fuentes: fu, tienda_bs: esc === "POCAS" && segunda ? { min: 620, tipico: 640, max: 660 } : {}, marketplace_bs: {}, nota: "" });
   } else if (parte === "parecidos") {
     urls = [f[2].url];
@@ -89,9 +91,12 @@ http.createServer((q, r) => {
     const parteM = (b.match(/PARTE: (origen|bolivia|parecidos|sintesis)/) || [])[1];
     const maxUses = completa ? Number((j.tools[0] || {}).max_uses) || 2 : 0;
     if (process.env.MOCK_LATENCIA === "1") await new Promise((ok) => setTimeout(ok, latencia(j, parteM, maxUses)));
-    if (parteM) { responderParte(r, parteM, esc, segunda, maxUses); return; }
+    const gen = b.includes("GENERICO");
+    if (parteM) { responderParte(r, parteM, esc, segunda, maxUses, gen); return; }
     let txt;
-    if (!completa) txt = JSON.stringify({ marca: "Parkside", modelo: "PABS 20-Li E6", variante: "20 V", producto: "Taladro", categoria: "Herramientas", seguro: true });
+    if (!completa && gen) txt = JSON.stringify({ marca: "", modelo: "", variante: "", producto: "Lámpara LED de pared", categoria: "Iluminación", seguro: false });
+    else if (!completa && b.includes("OTROPROD")) txt = JSON.stringify({ marca: "Bosch", modelo: "GSR 12V-15", variante: "", producto: "Taladro", categoria: "Herramientas", seguro: true });
+    else if (!completa) txt = JSON.stringify({ marca: "Parkside", modelo: "PABS 20-Li E6", variante: "20 V", producto: "Taladro", categoria: "Herramientas", seguro: true });
     else if (esc === "FALLA") txt = "no encontré nada";
     else if (esc === "SINPRECIO") txt = JSON.stringify({ ...normal, precio_nuevo_bs: {}, similares_bs: {}, marketplace_bs: {}, puesto_en_bolivia_bs: {}, origen: {} });
     else if (esc === "RARO") txt = JSON.stringify(raro);

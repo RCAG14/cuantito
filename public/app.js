@@ -33,9 +33,9 @@
   const ESTADOS = [["sellado", "Nuevo sellado", 1], ["abierta", "Caja abierta", 0.9], ["comonuevo", "Como nuevo", 0.8], ["muybueno", "Muy bueno", 0.7], ["detalles", "Con detalles", 0.55], ["repuestos", "Para repuestos", 0.25]];
   const DETALLES = [["pieza", "Falta una pieza", 8], ["caja", "Sin caja original", 5], ["rayones", "Rayones o golpes", 10], ["roto", "Roto o quebrado", 30], ["noenciende", "No enciende o sin probar", 35], ["manual", "Sin manual", 2]];
   const TIPOS = [
-    { k: "personal", t: "Uso personal", d: "Saber si te están cobrando de más antes de comprar.", p: "Gratis para empezar · Personal 40 Bs" },
-    { k: "emprendimiento", t: "Emprendimiento", d: "Vendes en lives, Marketplace o cajas y quieres poner buen precio.", p: "Gratis para empezar · Emprendedor 140 Bs" },
-    { k: "negocio", t: "Negocio", d: "Tienda con vendedores, lotes y reportes.", p: "Gratis para empezar · Negocio 290 Bs" },
+    { k: "personal", t: "Uso personal", d: "Saber si te están cobrando de más antes de comprar.", p: "Gratis para empezar · Personal 49 Bs" },
+    { k: "emprendimiento", t: "Emprendimiento", d: "Vendes en lives, Marketplace o cajas y quieres poner buen precio.", p: "Gratis para empezar · Emprendedor 189 Bs" },
+    { k: "negocio", t: "Negocio", d: "Tienda con vendedores, lotes y reportes.", p: "Gratis para empezar · Negocio 369 Bs" },
   ];
   let ME = null, CONF = {};
   const S = { fotos: [], estado: "sellado", det: new Set() };
@@ -209,12 +209,13 @@
   // Guarda el resultado en el historial UNA sola vez (aunque llegue por la respuesta y por la recuperación).
   async function listo(d, extra) {
     pendiente.quitar();
+    if (extra && extra.refina) return listoMejora(d, extra);
     const r = JSON.parse(d.text);
-    if (d.noCotizable) { mostrarNoCot(r); refrescarMe(); return; }
+    if (d.noCotizable) { mostrarNoCot(r, d, extra); refrescarMe(); return; }
     const hist = LS.get("hist", []), ya = hist.find((x) => x.id === d.id);
     if (ya) { mostrarRes(ya); refrescarMe(); return; }
     const fotos = extra && extra.fotos || [];
-    const item = { id: d.id || String(Date.now()), t: Date.now(), r, estado: extra ? extra.estado : "sellado", det: extra ? extra.det : [], piden: extra ? extra.piden : 0, thumb: fotos[0] ? await miniatura(fotos[0]) : "", foto: fotos[0] ? await miniatura(fotos[0], 420) : "" };
+    const item = { id: d.id || String(Date.now()), caso: d.caso || d.id, mejora: d.mejora || null, t: Date.now(), r, estado: extra ? extra.estado : "sellado", det: extra ? extra.det : [], piden: extra ? extra.piden : 0, thumb: fotos[0] ? await miniatura(fotos[0]) : "", foto: fotos[0] ? await miniatura(fotos[0], 420) : "" };
     hist.unshift(item); LS.set("hist", hist.slice(0, 30));
     mostrarRes(item); refrescarMe(); // el cupo lo dice el servidor (no se resta aquí)
   }
@@ -338,7 +339,7 @@
       og.razon ? h("p", { class: "mut small", text: "Por qué ese mercado: " + og.razon }) : null,
       r.alerta ? h("p", { class: "note", text: r.alerta }) : null);
     $("#res").replaceChildren(h("article", { class: "card rc" },
-      h("div", { class: "rhead" }, h("div", {}, h("h2", { text: r.producto || "Producto" }), h("p", { class: "sub", text: [r.marca, r.modelo, est].filter(Boolean).join(" · ") })), h("span", { class: "pill " + nv[1], text: nv[0] })),
+      h("div", { class: "rhead" }, h("div", {}, h("h2", { text: r.producto || "Producto" }), h("p", { class: "sub", text: [r.marca, r.modelo, est].filter(Boolean).join(" · ") }), it.mejorada ? h("span", { class: "pill pill-mej", text: "✓ Mejorada con la etiqueta" }) : null), h("span", { class: "pill " + nv[1], text: nv[0] })),
       h("div", { class: "rhero" + (it.foto || it.thumb ? "" : " sinfoto") },
         h("div", { class: "rinfo" },
           ver ? h("div", { class: "piden " + ver[0] }, h("small", { text: "TE ESTÁN PIDIENDO" }), h("div", { class: "piden-r" }, h("b", { text: bs(it.piden) }), h("span", { class: "etq", text: ETQ[ver[0]] }))) : null,
@@ -348,6 +349,7 @@
       v.valor ? h("div", { class: "g3" }, h("div", {}, h("small", { text: "Venta rápida" }), h("b", { text: bs(v.rapida) })), h("div", {}, h("small", { text: "Rango alto" }), h("b", { text: bs(v.alto) })), h("div", {}, h("small", { text: "Reponerlo" }), h("b", { text: v.repo ? bs(v.repo) : "—" }))) : null,
       benef.length ? h("div", { class: "benef" }, h("small", { text: r.marca ? `LO BUENO DE ${String(r.marca).toUpperCase()}` : "LO BUENO DE ESTE PRODUCTO" }), h("div", { class: "tags" }, benef.map((b) => h("span", { class: "tag", text: "✓ " + b })))) : null,
       r.comparacion ? h("p", { class: "verd justo", text: r.comparacion }) : null,
+      mejoraBox(it),
       masInfo,
       h("div", {}, h("h3", { class: "h2s", style: "margin-top:0", text: "Fuentes" }),
         fuentes.length ? h("ul", { class: "fuentes" }, fuentes.map((f) => h("li", {}, h("a", { href: f.url, target: "_blank", rel: "noopener noreferrer nofollow", text: f.tienda || new URL(f.url).hostname }), h("span", { text: (f.precio ? `${f.moneda || ""} ${fmt(f.precio)}` : "") + (f.tipo === "local" ? " · local" : f.tipo === "parecido" ? " · parecido" : "") + (f.exacto || f.tipo === "parecido" ? "" : " · equivalente") })))) : h("p", { class: "mut small", text: "No se encontraron páginas con el precio de este modelo exacto: los valores son una estimación." }),
@@ -369,12 +371,83 @@
       h("label", { class: "lbl", style: "margin:0" }, "¿Qué estuvo mal? (opcional)", motivo), e,
       h("button", { class: "btn btn-primary", type: "button", onclick: async () => { try { await api("/reporte", { method: "POST", body: JSON.stringify({ id: it.id, motivo: motivo.value }) }); cerrarHoja(); toast("Gracias, lo revisamos."); } catch (er) { e.textContent = er.message; } } }, "Enviar aviso"));
   }
-  function mostrarNoCot(r) {
-    $("#formCot").hidden = true; $("#res").hidden = false;
-    $("#res").replaceChildren(h("article", { class: "card rc" }, h("h2", { text: "No pude identificar bien este producto" }),
-      h("p", { text: r.alerta || "Prueba con una foto de la etiqueta donde se vea la marca y el modelo, o escríbelos." }),
-      h("p", { class: "mut small", text: "No se te descontó esta cotización." }),
-      h("button", { class: "btn btn-primary", type: "button", onclick: () => { $("#res").hidden = true; $("#formCot").hidden = false; } }, "Intentar de nuevo")));
+  // Sin precio con la primera foto: se muestra lo que se identificó y se pide justo lo que falta, sin empezar de cero.
+  let faltaIt = null;
+  function mostrarNoCot(r, d, extra) {
+    d = d || {}; extra = extra || {};
+    faltaIt = { id: d.id, caso: d.caso || d.id, r, mejora: d.mejora || null, cobrada: !!d.cobrada, estado: extra.estado || "sellado", det: extra.det || [], piden: extra.piden || 0, fotos: extra.fotos || [] };
+    const quien = [r.producto && r.producto !== "Producto" ? r.producto : "", r.marca].filter(Boolean).join(" · ");
+    $("#formCot").hidden = true; $("#res").hidden = false; $("#histBox").hidden = true;
+    $("#res").replaceChildren(h("article", { class: "card rc" }, h("h2", { text: "Falta un dato para darte el precio" }),
+      h("p", { text: (quien ? `Identifiqué: ${quien}. ` : "") + "Todavía no tengo precios confiables de este producto, así que no te doy un número inventado." }),
+      h("p", { class: "mut small", text: faltaIt.cobrada ? "Se contó como una de tus 3 cotizaciones gratis de la semana. Completarla con la etiqueta no cuenta otra." : "No se te descontó esta cotización." }),
+      mejoraBox(faltaIt, true),
+      h("button", { class: "btn btn-ghost", type: "button", onclick: () => { faltaIt = null; $("#res").hidden = true; $("#formCot").hidden = false; } }, "Empezar de nuevo")));
+    $("#res").scrollIntoView({ block: "start" });
+  }
+  // «¿Quieres mayor precisión?»: foto de la etiqueta o marca y modelo escritos. Es la MISMA cotización.
+  function mejoraBox(it, forzar) {
+    const m = it && it.mejora;
+    if (!m || !(m.quedan > 0) || (m.hasta && Date.now() > m.hasta) || !/^[0-9a-f]{16}$/.test(it.id || "")) return null;
+    const pide = forzar || m.pide;
+    const inF = h("input", { type: "file", accept: "image/*", capture: "environment", hidden: true, "aria-label": "Foto de la etiqueta" });
+    inF.addEventListener("change", (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) refinar(it, f, ""); });
+    const mod = h("input", { maxlength: "120", placeholder: "Ej: Philips 929002", "aria-label": "Marca y modelo" });
+    const porTexto = () => { const t = mod.value.trim(); if (t.length < 3) { toast("Escribe la marca y el modelo."); mod.focus(); return; } refinar(it, null, t); };
+    mod.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); porTexto(); } });
+    return h("div", { class: "mejora" + (pide ? " pide" : ""), id: "mejoraBox" },
+      h("h3", {}, pide ? "Saca la foto de la etiqueta" : "¿Quieres mayor precisión?"),
+      h("p", { text: forzar ? "Con la foto de la etiqueta, o la marca y el modelo escritos, vuelvo a buscar el precio." : pide ? "No pude confirmar la marca y el modelo. Con la etiqueta te doy un precio más seguro." : "Añade una foto de la etiqueta para identificar el modelo exacto y mejorar el precio estimado." }),
+      h("label", { class: "mej-cam" }, h("span", { "aria-hidden": "true", text: "📷" }), h("span", { text: "Añadir foto de etiqueta" }), inF),
+      h("div", { class: "mej-mod" }, mod, h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: porTexto }, "Usar modelo")),
+      h("p", { class: "mej-ok", text: m.gratis ? "✓ Incluido: no usa otra cotización." : "Si encuentro el precio, cuenta como 1 cotización." }));
+  }
+  // Mejorar: mismo número de caso; el servidor decide si descuenta (nunca dos veces por el mismo producto).
+  async function refinar(it, file, nota) {
+    if (ocupado) return;
+    let fotos = [];
+    if (file) { try { fotos = [await achicar(file)]; } catch (e) { toast(e.message); return; } }
+    const aj = LS.get("ajustes", {}), reqId = nuevoId();
+    const extra = { refina: it.id, gratis: !!(it.mejora && it.mejora.gratis), estado: it.estado || "sellado", det: it.det || [], piden: it.piden || 0, fotos: it.fotos || [] };
+    pendiente.set({ id: reqId, t: Date.now(), refina: it.id, gratis: extra.gratis, estado: extra.estado, det: extra.det, piden: extra.piden });
+    const volver = () => { if (faltaIt && faltaIt.id === it.id) mostrarNoCot(faltaIt.r, { id: faltaIt.id, caso: faltaIt.caso, mejora: faltaIt.mejora, cobrada: faltaIt.cobrada }, faltaIt); else mostrarRes(it); };
+    ocupar(true); ctl = new AbortController(); cancelado = false; verProgreso(); $("#progT").textContent = file ? "Leyendo la etiqueta…" : "Buscando ese modelo…"; seguirAvance(reqId, extra);
+    try {
+      const d = await api("/cotizar", { method: "POST", signal: ctl.signal, body: JSON.stringify({ request_id: reqId, refina: it.id, images: fotos,
+        params: { estado: extra.estado, detalles: extra.det, notas: nota || "", vistos: [], ciudad: aj.ciudad || "La Paz", tc: aj.tc || 12.5 } }) });
+      ocultarProgreso(); await listo(d, extra);
+    } catch (e) {
+      ocultarProgreso(); pendiente.quitar();
+      if (cancelado) return;
+      if (e.status === 401) { verAuth(); toast("Tu sesión terminó. Entra de nuevo."); return; }
+      volver();
+      if (e.codigo === "otro_producto") {
+        hoja(h("h2", { id: "ovT", text: "Es otro producto" }), h("p", { text: e.message }),
+          fotos.length ? h("button", { class: "btn btn-primary", type: "button", onclick: () => { cerrarHoja(); faltaIt = null; nueva(); S.fotos = fotos.slice(); pintarFotos(); cotizar(); } }, "Cotizarlo como producto nuevo (usa 1 cotización)") : null,
+          h("button", { class: "btn btn-ghost", type: "button", onclick: cerrarHoja }, "Volver a mi cotización"));
+        return;
+      }
+      toast(e.message || "No pude mejorarla esta vez. Tu resultado anterior sigue igual.", 5200);
+    } finally { ctl = null; ocupar(false); }
+  }
+  async function listoMejora(d, extra) {
+    const hist = LS.get("hist", []), i = hist.findIndex((x) => x.id === extra.refina);
+    const viejo = i >= 0 ? hist[i] : faltaIt && faltaIt.id === extra.refina ? faltaIt : null;
+    if (d.sinCambio) {
+      if (i >= 0) { hist[i] = Object.assign({}, hist[i], { id: d.id, mejora: d.mejora || null }); LS.set("hist", hist); mostrarRes(hist[i]); }
+      toast(d.aviso || "No encontré nada mejor: te dejo el resultado anterior.", 5200); refrescarMe(); return;
+    }
+    const r = JSON.parse(d.text);
+    if (d.noCotizable) { mostrarNoCot(r, d, viejo || extra); toast("Con ese dato todavía no encontré precios. Prueba con una foto más nítida de la etiqueta.", 5200); refrescarMe(); return; }
+    const base = viejo || extra, antes = viejo && viejo.r && viejo.r.nivel !== "no_cotizable" && i >= 0 ? valorar(viejo).valor : 0;
+    const item = { id: d.id, caso: d.caso || d.id, mejora: d.mejora || null, mejorada: true, t: Date.now(), r, estado: base.estado || "sellado", det: base.det || [], piden: base.piden || 0, thumb: base.thumb || "", foto: base.foto || "" };
+    const f0 = base.fotos && base.fotos[0];
+    if (!item.thumb && f0) { item.thumb = await miniatura(f0); item.foto = await miniatura(f0, 420); }
+    if (i >= 0) hist.splice(i, 1);
+    hist.unshift(item); LS.set("hist", hist.slice(0, 30)); faltaIt = null;
+    mostrarRes(item); refrescarMe();
+    const ahora = valorar(item).valor;
+    toast((antes && ahora && antes !== ahora ? `Cotización actualizada: antes ${bs(antes)}, ahora ${bs(ahora)}.` : "Cotización actualizada con la etiqueta.") + (extra.gratis ? " No usó otra cotización." : ""), 5200);
   }
   // Otro producto: se limpia todo lo de este (fotos, estado, detalles, notas, precio pedido y precios vistos). Los ajustes se quedan.
   function nueva() { S.fotos = []; S.det.clear(); S.estado = "sellado"; for (const id of ["inNota", "inPiden", "inVistos"]) { const e = $("#" + id); if (e) e.value = ""; } $("#cErr").textContent = ""; $("#res").hidden = true; $("#formCot").hidden = false; verCot(); window.scrollTo(0, 0); }

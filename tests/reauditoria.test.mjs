@@ -159,7 +159,7 @@ test("R2-07 aprobar exige banco, el monto completo y la fecha; banco + operació
   assert.equal((await A.aprobar(d, p, { fecha: "" })).s, 400, "sin fecha");
   assert.equal((await A.aprobar(d, p, { fecha: "2020-01-01" })).s, 400, "fecha vieja");
   const ref = "OP" + uniq().toUpperCase();
-  assert.equal((await A.aprobar(d, p, { ref, monto: 40 })).s, 200);
+  assert.equal((await A.aprobar(d, p, { ref, monto: 49 })).s, 200);
   assert.equal((await x.c("/me")).j.me.plan, "personal");
   assert.equal((await A.aprobar(d, q, { ref })).s, 409, "mismo banco y número");
   assert.equal((await A.aprobar(d, q, { ref, banco: "bcp" })).s, 200, "el mismo número en otro banco es otro depósito");
