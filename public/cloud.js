@@ -20,6 +20,11 @@
   };
   const C = window.CQ = { me: null, conf: null, listo: false };
   const confP = fetch("/api/config").then((r) => r.json()).catch(() => ({}));
+  const claveCot = "cq.pendCot";
+  const estadoCot = (id) => api("/cotizar/estado?id=" + encodeURIComponent(id));
+  const olvidaCot = (id) => {
+    try { if (JSON.parse(LS.getItem(claveCot))?.id === id) removeItem.call(LS, claveCot); } catch {}
+  };
 
   /* ---------- IA y descargas (reemplaza las herramientas de Claude) ---------- */
   const aData = (b) => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = rej; f.readAsDataURL(b); });
@@ -29,17 +34,17 @@
       if (cap !== "sample") return null;
       const conf = await confP; if (!conf.ia) return null;
       const fn = async (prompt, opts = {}) => {
-        const images = opts.images ? await Promise.all(opts.images.map(aData)) : [];
+        const images = opts.fotosRapidas || (opts.images ? await Promise.all(opts.images.map(aData)) : []);
         // cada cotización lleva su número: si se corta la señal, se pregunta por ese mismo número y nunca se cobra dos veces
         const id = crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
         // se anota en este aparato: si se recarga o se cierra la página, la cotización se recupera al volver (sigue en el servidor)
-        setItem.call(LS, "cq.pendCot", JSON.stringify({ id, t: Date.now() }));
+        setItem.call(LS, claveCot, JSON.stringify({ id, cuenta: C.me?.cuenta, t: Date.now() }));
         // mientras investiga, se pregunta cómo va: paso en curso y resultado preliminar (si ya hay evidencia exacta)
         let sigue = true;
         const avance = async () => {
           await new Promise((ok) => setTimeout(ok, 2500));
           while (sigue) {
-            const st = await api("/cotizar/estado?id=" + encodeURIComponent(id)).catch(() => null);
+            const st = await estadoCot(id).catch(() => null);
             if (sigue && st && st.estado === "procesando" && typeof opts.onAvance === "function") { try { opts.onAvance(st); } catch (e) {} }
             await new Promise((ok) => setTimeout(ok, 2500));
           }
@@ -47,19 +52,31 @@
         avance();
         C.ultima = null; // lo último que respondió el servidor (número de cotización, si se puede mejorar con la etiqueta, etc.)
         // «refina»: mejorar con la etiqueta una cotización que ya está en pantalla (es la misma cotización, no una nueva)
-        const cuerpo = { request_id: id, images, params: opts.params || {}, ...(opts.refina ? { refina: opts.refina } : {}) };
-        try { const d = await api("/cotizar", { method: "POST", body: JSON.stringify(cuerpo), signal: opts.signal }); removeItem.call(LS, "cq.pendCot"); C.ultima = d; return d; } // la pregunta la arma el servidor
+        const cuerpo = { request_id: id, images, modalidad: opts.modalidad, params: opts.params || {}, ...(opts.refina ? { refina: opts.refina } : {}) };
+        const terminada = (d) => { olvidaCot(id); C.ultima = d; return d; };
+        const cancelar = async () => {
+          sigue = false;
+          const r = await api("/cotizar/cancelar", { method: "POST", body: JSON.stringify({ id }) }).catch(() => null);
+          if (r?.estado === "completada" && r.resultado?.text) return terminada(r.resultado);
+          if (r && r.estado !== "desconocida") olvidaCot(id);
+          throw new DOMException("Cotización detenida", "AbortError");
+        };
+        try { return terminada(await api("/cotizar", { method: "POST", body: JSON.stringify(cuerpo), signal: opts.signal })); }
         catch (e) {
-          if (e.name === "AbortError") { sigue = false; api("/cotizar/cancelar", { method: "POST", body: JSON.stringify({ id }) }).catch(() => {}); removeItem.call(LS, "cq.pendCot"); throw e; }
-          if (e.status && !(e.status === 409 && e.codigo === "procesando")) { removeItem.call(LS, "cq.pendCot"); throw e; }
-          for (let i = 0; i < 40; i++) { // se cortó: se espera el resultado de esa misma cotización
+          if (e.name === "AbortError") return await cancelar();
+          if (e.status && !(e.status === 409 && e.codigo === "procesando")) { olvidaCot(id); throw e; }
+          for (let i = 0; i < 70; i++) {
             await new Promise((ok) => setTimeout(ok, 3000));
-            const st = await api("/cotizar/estado?id=" + encodeURIComponent(id)).catch(() => null);
-            if (st && st.estado === "completada" && st.resultado) { removeItem.call(LS, "cq.pendCot"); if (st.resultado.error) throw new Error(st.resultado.error); C.ultima = st.resultado; return st.resultado; }
-            if (st && st.estado !== "procesando") { removeItem.call(LS, "cq.pendCot"); throw new Error("No se pudo cotizar. No se te descontó nada."); }
+            if (opts.signal?.aborted) return await cancelar();
+            const st = await estadoCot(id).catch(() => null);
+            if (st?.estado === "completada" && st.resultado?.text) return terminada(st.resultado);
+            if (st && (["fallida", "cancelada", "abandonada"].includes(st.estado) || i >= 2 && st.estado === "desconocida")) {
+              olvidaCot(id);
+              throw new Error(st.resultado?.error || "No pudimos completar la búsqueda. No se descontó ninguna cotización.");
+            }
           }
           throw e;
-        } finally { sigue = false; }
+        } finally { sigue = false; api("/me").then((x) => { C.me = x.me; pintarBarra(); }).catch(() => {}); }
       };
       fn.limits = async () => ({ images: { maxCount: 3 } }); // el servidor analiza como máximo 3 fotos
       return fn;
@@ -68,13 +85,17 @@
 
   // Si se cerró o recargó la página mientras cotizaba, la investigación siguió en el servidor: aquí se recupera el resultado.
   async function recuperarCot() {
-    let pd = null; try { pd = JSON.parse(LS.getItem("cq.pendCot")); } catch (e) {}
+    let pd = null; try { pd = JSON.parse(LS.getItem(claveCot)); } catch (e) {}
     if (!pd || !pd.id) return;
-    if (Date.now() - pd.t > 30 * 6e4) { removeItem.call(LS, "cq.pendCot"); return; }
+    if (Date.now() - pd.t > 30 * 6e4 || pd.cuenta && pd.cuenta !== C.me?.cuenta) { olvidaCot(pd.id); return; }
     for (let i = 0; i < 40; i++) {
-      const st = await api("/cotizar/estado?id=" + encodeURIComponent(pd.id)).catch(() => null);
-      if (st && st.estado === "completada" && st.resultado && st.resultado.text) { removeItem.call(LS, "cq.pendCot"); if (typeof window.cqRecuperada === "function") window.cqRecuperada(st.resultado); return; }
-      if (!st || st.estado !== "procesando") { removeItem.call(LS, "cq.pendCot"); return; }
+      const st = await estadoCot(pd.id).catch(() => null);
+      if (st?.estado === "completada" && st.resultado?.text) { olvidaCot(pd.id); window.cqRecuperada?.(st.resultado); return; }
+      if (st && st.estado !== "procesando") {
+        olvidaCot(pd.id);
+        if (st.resultado?.error) aviso(st.resultado.error);
+        return;
+      }
       await new Promise((ok) => setTimeout(ok, 3000));
     }
   }
@@ -455,7 +476,7 @@
     const me = C.me, nombre = String(me.negocio).split(/\s+/)[0];
     const quedan = Math.max(0, me.limite - me.usadas);
     // la foto desde aquí es la cotización rápida: sacas la foto y se cotiza sola
-    const foto = (cual) => { cerrarInicio(); if (window.cqRapida && cual === "inCam") { window.cqRapida(); return; } location.hash = "cotizar"; const i = document.getElementById(cual); if (i) i.click(); };
+    const foto = (cual) => { cerrarInicio(); if (window.cqRapida) { window.cqRapida(); return; } location.hash = "cotizar"; const i = document.getElementById(cual); if (i) i.click(); };
     home = el("section", { class: "cq-home", "aria-label": "Inicio" },
       el("div", { class: "cq-home-top" }, el("button", { class: "cq-ic", type: "button", "aria-label": "Abrir menú", onclick: abrirMenu }, ico("menu")), el("span", { class: "cq-logo", text: "CUANTITO" })),
       el("div", { class: "cq-home-mid" }, el("h1", { text: `Hola, ${nombre}` }), el("p", { text: "Sácale una foto a lo que quieres cotizar y Cuantito te dice su precio justo." }),

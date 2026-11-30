@@ -1,3 +1,4 @@
+const { cargarDosFotos } = require("./captura-navegador.cjs");
 // Pruebas en navegador (celular) del motor 1.2: resultado preliminar mientras investiga (sin veredicto) y resultado final
 // que lo reemplaza solo, en /app (cotizador sencillo) y en /negocio (cotización profunda). La IA simulada tarda 4 s por llamada (LENTO).
 // Las corre tests/correr.sh. Con CAPTURAS=carpeta guarda capturas.
@@ -34,6 +35,7 @@ const VEREDICTO = /BARATO|EN SU PRECIO|\bCARO\b|DEMASIADO BARATO|Ganga|Precio ju
   await p.goto(A + "/app"); await p.waitForSelector("#vCot:not([hidden])");
   await p.fill("#inNota", "LENTO taladro parkside " + uniq()); await p.fill("#inPiden", "320");
   const t0 = Date.now();
+  await cargarDosFotos(p.locator("#foto"));
   await p.click("#btnCot");
   await p.waitForSelector("#progPre", { timeout: 20000 }).catch(() => {});
   const tPre = Date.now() - t0;

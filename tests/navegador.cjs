@@ -1,3 +1,4 @@
+const { cargarDosFotos } = require("./captura-navegador.cjs");
 // Prueba en navegador (Playwright) de los flujos principales, con IA simulada. Guarda capturas en CAPTURAS (si se indica).
 // Uso: con el servidor local corriendo (bash tests/correr.sh lo hace todo), node tests/navegador.cjs
 const { chromium } = require("playwright");
@@ -6,11 +7,10 @@ const path = require("path");
 const BASE = process.env.BASE || "http://127.0.0.1:8788";
 const SALIDA = process.env.CAPTURAS || "";
 const PERSIST = process.env.PERSIST;
-const FOTO = path.join(__dirname, "..", "public", "img", "ej-reloj-1.jpg");
 let fallas = 0;
 const ok = (c, m) => { console.log((c ? "PASA " : "FALLA") + " " + m); if (!c) fallas++; };
 const foto = async (p, n) => { if (SALIDA) await p.screenshot({ path: path.join(SALIDA, n + ".png"), fullPage: false }); };
-const sql = (q) => execFileSync("npx", ["wrangler", "d1", "execute", "cuantito", "--local", "--persist-to", PERSIST, "--command", q], { stdio: "ignore" });
+const sql = (q) => execFileSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "execute", "cuantito", "--local", "--persist-to", PERSIST, "--command", q], { stdio: "ignore" });
 const tel = () => String(71000000 + Math.floor(Math.random() * 8999999));
 (async () => {
   const b = await chromium.launch();
@@ -25,7 +25,7 @@ const tel = () => String(71000000 + Math.floor(Math.random() * 8999999));
   await p.fill("#rWa", tel()); await p.fill("#rPass", "clave-segura-123");
   await p.click("#fCrear2 button[type=submit]"); await p.waitForSelector("#vCot:not([hidden])");
   ok(/3 de 3/.test(await p.textContent("#cupo")), "Cuenta nueva con 3 cotizaciones gratis");
-  await p.setInputFiles("#inGal", FOTO); await p.waitForSelector("#fotos img");
+  await cargarDosFotos(p.locator("#foto"));
   await p.fill("#inPiden", "120");
   await foto(p, "01-celular-antes-de-cotizar");
   await p.click("#btnCot"); await p.waitForSelector("#res .rc", { timeout: 20000 }); await p.waitForTimeout(1200);
@@ -41,7 +41,7 @@ const tel = () => String(71000000 + Math.floor(Math.random() * 8999999));
   await foto(p, "03-celular-historial");
   // cancelar una cotización lenta: no se promete nada, se informa el cupo real
   await p.click("text=Cotizar otro producto").catch(() => {}); await p.evaluate(() => window.scrollTo(0, 0));
-  await p.fill("#inNota", "LENTO taladro"); await p.click("#btnCot"); await p.waitForTimeout(800); await p.click("#btnCancel");
+  await p.fill("#inNota", "LENTO taladro"); await cargarDosFotos(p.locator("#foto")); await p.click("#btnCot"); await p.waitForTimeout(800); await p.click("#btnCancel");
   await p.waitForTimeout(12000);
   const tt = await p.textContent("#toast");
   ok(/(Cancelada|Te quedan|ya estaba lista)/.test(tt), "Al cancelar se informa el cupo real del servidor: «" + tt.trim() + "»");

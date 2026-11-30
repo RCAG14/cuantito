@@ -69,12 +69,12 @@ test("Plan pagado: un «no cotizable» no descuenta; si la etiqueta lo resuelve,
   assert.equal(await usadas(c), 1, "ahora sí hay precio: se descuenta una");
 });
 
-test("Plan Gratis: el «no cotizable» cuenta, y mejorarlo con la etiqueta no cuenta otra", async () => {
+test("Plan Gratis: falta de evidencia sin cobro; una mejora útil sí consume cupo", async () => {
   const { c } = await A.cuenta(); const h = dia();
   const r = await A.cotizar(c, "NADA taladro", {}, h);
   assert.equal(r.s, 200); assert.equal(r.j.noCotizable, true);
-  assert.equal(r.j.cobrada, true);
-  assert.equal(await usadas(c), 1, "en el Gratis cada intento cuenta");
+  assert.equal(r.j.cobrada, false);
+  assert.equal(await usadas(c), 0, "en el Gratis solo cuentan errores de imagen y resultados útiles");
   const m = await mejorar(c, r.j.caso, "etiqueta: taladro", h);
   assert.equal(m.s, 200, JSON.stringify(m.j));
   assert.equal(await usadas(c), 1, "la mejora es parte de la misma cotización");

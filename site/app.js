@@ -129,7 +129,7 @@
     $("#vAuth").hidden = true; $("#vCot").hidden = false; pintarCupo();
     $("#estados").replaceChildren(...ESTADOS.map(([k, n]) => h("button", { type: "button", role: "radio", "aria-checked": String(S.estado === k), onclick: (e) => { S.estado = k; [...$("#estados").children].forEach((x) => x.setAttribute("aria-checked", String(x === e.currentTarget))); } }, n)));
     $("#detalles").replaceChildren(...DETALLES.map(([k, n]) => h("button", { type: "button", "aria-pressed": String(S.det.has(k)), onclick: (e) => { S.det.has(k) ? S.det.delete(k) : S.det.add(k); e.currentTarget.setAttribute("aria-pressed", String(S.det.has(k))); } }, n)));
-    pintarFotos(); pintarHist();
+    pintarHist();
     if (location.hash === "#foto") $("#foto").scrollIntoView({ block: "center" });
   }
   function achicar(file, lado = 1600, q = 0.85) { // también quita los datos EXIF (ubicación, etc.) al redibujar
@@ -140,23 +140,10 @@
       im.src = u;
     });
   }
-  async function agregarFotos(files) {
-    for (const f of [...files].slice(0, 3 - S.fotos.length)) { try { S.fotos.push(await achicar(f)); } catch (e) { toast(e.message); } }
-    if (files.length > 3) toast("Máximo 3 fotos por producto.");
-    pintarFotos();
-  }
-  function pintarFotos() {
-    $("#fotos").replaceChildren(...S.fotos.map((d, i) => h("figure", {}, h("img", { src: d, alt: "Foto " + (i + 1) }), h("button", { type: "button", "aria-label": "Quitar foto " + (i + 1), onclick: () => { S.fotos.splice(i, 1); pintarFotos(); } }, "×"))));
-    $("#foto").hidden = S.fotos.length >= 3;
-  }
-  $("#inCam").addEventListener("change", (e) => { agregarFotos(e.target.files); e.target.value = ""; });
-  $("#inGal").addEventListener("change", (e) => { agregarFotos(e.target.files); e.target.value = ""; });
-
-  // Mientras el servidor no dice en qué paso va, el avance se muestra por tiempo (textos generales).
-  const PASOS = ["Revisando la foto…", "Buscando precios…", "Comparando…", "Verificando las fuentes…", "Buscando más fuentes para confirmar…"];
   // Pasos reales que informa el servidor (motor 1.2)
   const FASES = { identificando: "Leyendo marca y modelo…", buscando: "Buscando precios en origen, Bolivia y parecidos…", verificando: "Revisando y comparando las fuentes…", ampliando: "Buscando más fuentes para confirmar…" };
-  let ctl = null, timer = null, cancelado = false, ocupado = false, ultimo = null, conFase = false, avanceId = null;
+  let ctl = null, timer = null, cancelado = false, ocupado = false, ultimo = null, avanceId = null;
+  const guia = CQCaptura.crear($("#foto"), { cambio(fotos) { S.fotos = fotos; $("#btnCot").disabled = ocupado || fotos.length !== 2; } });
   $("#btnCancel").addEventListener("click", cancelar);
   $("#btnCot").addEventListener("click", () => { if (!ocupado) cotizar(); });
   const nuevoId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12));
@@ -164,12 +151,12 @@
   // La cotización en curso se anota en este aparato ANTES de mandarla: si se recarga la página o se corta la señal, se recupera.
   const pendiente = { get: () => LS.get("pend", null), set: (v) => LS.set("pend", v), quitar: () => { try { localStorage.removeItem(clave("pend")); } catch (e) {} } };
   PROPIAS.push("pend");
-  function ocupar(si) { ocupado = si; $("#btnCot").disabled = si; }
+  function ocupar(si) { ocupado = si; $("#btnCot").disabled = si || S.fotos.length !== 2; }
   function verProgreso() {
     $("#formCot").hidden = true; $("#res").hidden = true; $("#prog").hidden = false; $("#histBox").hidden = true;
-    const t0 = Date.now(); let i = 0; $("#progT").textContent = PASOS[0]; $("#progS").textContent = "0 s"; conFase = false;
+    const t0 = Date.now(); $("#progT").textContent = "Preparando la búsqueda…"; $("#progS").textContent = "0 s";
     const pre = $("#progPre"); if (pre) pre.remove();
-    clearInterval(timer); timer = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); $("#progS").textContent = s + " s"; if (s % 6 === 0 && !conFase) $("#progT").textContent = PASOS[Math.min(++i, PASOS.length - 1)]; }, 1000);
+    clearInterval(timer); timer = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); $("#progS").textContent = s + " s"; }, 1000);
   }
   function ocultarProgreso() { clearInterval(timer); avanceId = null; const pre = $("#progPre"); if (pre) pre.remove(); $("#prog").hidden = true; $("#formCot").hidden = false; $("#histBox").hidden = !LS.get("hist", []).length; }
   // Mientras investiga: paso real y resultado preliminar. El preliminar sale solo con precio exacto del mismo modelo
@@ -185,7 +172,7 @@
     }
   }
   function pintarAvance(e, extra) {
-    if (e.fase && FASES[e.fase]) { conFase = true; $("#progT").textContent = FASES[e.fase]; }
+    if (e.fase && FASES[e.fase]) $("#progT").textContent = FASES[e.fase];
     const p = e.prelim; if (!p || !(p.min > 0)) return;
     const quien = [p.producto, p.marca].filter(Boolean).join(" ");
     const caja = h("div", { class: "pre", id: "progPre", role: "status" },
@@ -194,6 +181,7 @@
       h("p", { class: "mut small", text: p.base === "local" ? "Nuevo en Bolivia, con precios del mismo modelo en Bolivia." : p.base === "revision" ? "Nuevo en Bolivia, ya revisado." : "Nuevo en Bolivia, según su precio de origen + traerlo." }),
       extra && extra.piden ? h("p", { class: "small", text: `Te piden ${bs(extra.piden)}` }) : null,
       h("span", { class: "pre-st", text: e.fase === "ampliando" ? "Confirmando con más fuentes…" : "Verificando precios locales…" }),
+      p.fuente && /^https:\/\//.test(p.fuente.url) ? h("a", { href: p.fuente.url, target: "_blank", rel: "noopener noreferrer", text: (p.fuente.tienda || "Fuente") + " · confianza " + p.confianza }) : null,
       h("span", { class: "pre-bar", "aria-hidden": "true" }, h("i", {})),
       h("p", { class: "mut small", text: "Todavía no te digo si comprar o no: espera el resultado final." }));
     const viejo = $("#progPre"); if (viejo) viejo.replaceWith(caja); else $("#progS").after(caja);
@@ -211,6 +199,7 @@
     pendiente.quitar();
     if (extra && extra.refina) return listoMejora(d, extra);
     const r = JSON.parse(d.text);
+    guia.limpiar();
     if (d.noCotizable) { mostrarNoCot(r, d, extra); refrescarMe(); return; }
     const hist = LS.get("hist", []), ya = hist.find((x) => x.id === d.id);
     if (ya) { mostrarRes(ya); refrescarMe(); return; }
@@ -222,10 +211,10 @@
   async function cotizar() {
     $("#cErr").textContent = "";
     const nota = $("#inNota").value.trim();
-    if (!S.fotos.length && !nota) { $("#cErr").textContent = "Saca una foto o escribe la marca y el modelo."; return; }
+    if (S.fotos.length !== 2) { $("#cErr").textContent = "Confirma las dos fotos para buscar el precio."; return; }
     if (ME.usadas >= ME.limite) { sinCupo(); return; }
     const aj = LS.get("ajustes", {});
-    const cuerpo = { images: S.fotos.slice(), params: { estado: S.estado, detalles: [...S.det], notas: nota, vistos: ($("#inVistos").value.match(/\d+(?:[.,]\d+)?/g) || []).map((x) => Number(x.replace(",", "."))), ciudad: aj.ciudad || "La Paz", tc: aj.tc || 12.5 } };
+    const cuerpo = { modalidad: "rapida", images: S.fotos.slice(), params: { estado: S.estado, detalles: [...S.det], notas: nota, vistos: ($("#inVistos").value.match(/\d+(?:[.,]\d+)?/g) || []).map((x) => Number(x.replace(",", "."))), ciudad: aj.ciudad || "La Paz", tc: aj.tc || 12.5 } };
     const firma = JSON.stringify(cuerpo);
     // si es exactamente lo mismo que no se pudo confirmar antes (se cortó la señal), se reintenta con el MISMO número: nunca cobra dos veces
     const reqId = ultimo && ultimo.firma === firma ? ultimo.id : nuevoId();
@@ -237,7 +226,7 @@
       const d = await api("/cotizar", { method: "POST", signal: ctl.signal, body: JSON.stringify({ request_id: reqId, ...cuerpo }) });
       ultimo = null; ocultarProgreso(); await listo(d, extra);
     } catch (e) {
-      ocultarProgreso();
+      ocultarProgreso(); refrescarMe();
       if (cancelado) return; // cancelar() ya se encargó
       if (e.status === 409 && e.codigo === "procesando") { $("#cErr").textContent = "Esa cotización todavía se está haciendo. Revisando…"; return seguir(reqId, extra); }
       if (e.status) { pendiente.quitar(); if (e.codigo !== "guardar" && e.codigo !== "reserva") ultimo = null; }
@@ -270,7 +259,7 @@
     ocultarProgreso(); $("#btnCancel").disabled = false; ultimo = null;
     if (r && r.me) { ME = Object.assign(ME, r.me); pintarCupo(); }
     if (r && r.estado === "completada" && r.resultado && r.resultado.text) { toast("La cotización ya estaba lista: aquí está.", 4000); await listo(r.resultado, pd); return; }
-    pendiente.quitar();
+    if (r) pendiente.quitar();
     toast(r ? `Cancelada. No se te descontó. Te quedan ${Math.max(0, ME.limite - ME.usadas)} de ${ME.limite} cotizaciones.` : "Dejé de esperar, pero no pude avisar al servidor (sin señal). Si la cotización termina, la verás al volver a abrir Cuantito.", 5000);
   }
   // Al abrir la app: si quedó una cotización sin terminar (se recargó la página o se cerró), se recupera.
@@ -320,7 +309,8 @@
   const mkUrl = (q) => { const c = MK_CIUDAD[(LS.get("ajustes", {}).ciudad) || "La Paz"]; return `https://www.facebook.com/marketplace/${c ? c + "/" : ""}search?query=${encodeURIComponent(q)}`; };
   function mostrarRes(it) {
     const r = it.r, v = valorar(it), est = (ESTADOS.find((e) => e[0] === it.estado) || ESTADOS[0])[1];
-    const nv = NIVEL[r.nivel] || NIVEL.baja, ver = r.nivel === "baja" && it.piden ? ["info", "Con esta información no alcanza para decirte si comprar o no. El valor es solo orientativo: compara con avisos de Marketplace antes de decidir."] : veredicto(it.piden, v);
+    const identidad = r.autenticidad === "generico" ? "Producto genérico" : r.autenticidad === "original" ? "Probablemente original" : "";
+    const nv = NIVEL[r.nivel] || NIVEL.baja, ver = r.autenticidad === "dudoso" || r.nivel === "baja" && it.piden ? ["info", "Con esta información no alcanza para decirte si comprar o no. El valor es solo orientativo: compara con avisos de Marketplace antes de decidir."] : veredicto(it.piden, v);
     const og = r.origen || {};
     const fila = (a, b) => h("div", {}, h("span", { text: a }), h("b", { text: b }));
     const rng = (x) => x && (num(x.min) || num(x.max)) ? (num(x.min) && num(x.max) && Math.round(x.min) !== Math.round(x.max) ? `${bs(x.min)} – ${fmt(x.max)}` : bs(num(x.min) || num(x.max))) : null;
@@ -340,6 +330,7 @@
       r.alerta ? h("p", { class: "note", text: r.alerta }) : null);
     $("#res").replaceChildren(h("article", { class: "card rc" },
       h("div", { class: "rhead" }, h("div", {}, h("h2", { text: r.producto || "Producto" }), h("p", { class: "sub", text: [r.marca, r.modelo, est].filter(Boolean).join(" · ") }), it.mejorada ? h("span", { class: "pill pill-mej", text: "✓ Mejorada con la etiqueta" }) : null), h("span", { class: "pill " + nv[1], text: nv[0] })),
+      identidad ? h("p", { class: "note", text: identidad }) : null,
       h("div", { class: "rhero" + (it.foto || it.thumb ? "" : " sinfoto") },
         h("div", { class: "rinfo" },
           ver ? h("div", { class: "piden " + ver[0] }, h("small", { text: "TE ESTÁN PIDIENDO" }), h("div", { class: "piden-r" }, h("b", { text: bs(it.piden) }), h("span", { class: "etq", text: ETQ[ver[0]] }))) : null,
@@ -376,13 +367,14 @@
   function mostrarNoCot(r, d, extra) {
     d = d || {}; extra = extra || {};
     faltaIt = { id: d.id, caso: d.caso || d.id, r, mejora: d.mejora || null, cobrada: !!d.cobrada, estado: extra.estado || "sellado", det: extra.det || [], piden: extra.piden || 0, fotos: extra.fotos || [] };
+    const aviso = CQCaptura.aviso(d);
     const quien = [r.producto && r.producto !== "Producto" ? r.producto : "", r.marca].filter(Boolean).join(" · ");
     $("#formCot").hidden = true; $("#res").hidden = false; $("#histBox").hidden = true;
-    $("#res").replaceChildren(h("article", { class: "card rc" }, h("h2", { text: "Falta un dato para darte el precio" }),
-      h("p", { text: (quien ? `Identifiqué: ${quien}. ` : "") + "Todavía no tengo precios confiables de este producto, así que no te doy un número inventado." }),
-      h("p", { class: "mut small", text: faltaIt.cobrada ? "Se contó como una de tus 3 cotizaciones gratis de la semana. Completarla con la etiqueta no cuenta otra." : "No se te descontó esta cotización." }),
+    $("#res").replaceChildren(h("article", { class: "card rc" }, h("h2", { text: aviso ? "Repite las fotos del producto" : "Falta un dato para darte el precio" }),
+      h("p", { text: aviso || ((quien ? `Identifiqué: ${quien}. ` : "") + "Todavía no tengo precios confiables de este producto, así que no te doy un número inventado.") }),
+      aviso ? null : h("p", { class: "mut small", text: "No se te descontó esta cotización." }),
       mejoraBox(faltaIt, true),
-      h("button", { class: "btn btn-ghost", type: "button", onclick: () => { faltaIt = null; $("#res").hidden = true; $("#formCot").hidden = false; } }, "Empezar de nuevo")));
+      h("button", { class: "btn btn-ghost", type: "button", onclick: () => { faltaIt = null; nueva(); } }, "Empezar de nuevo")));
     $("#res").scrollIntoView({ block: "start" });
   }
   // «¿Quieres mayor precisión?»: foto de la etiqueta o marca y modelo escritos. Es la MISMA cotización.
@@ -413,7 +405,7 @@
     const volver = () => { if (faltaIt && faltaIt.id === it.id) mostrarNoCot(faltaIt.r, { id: faltaIt.id, caso: faltaIt.caso, mejora: faltaIt.mejora, cobrada: faltaIt.cobrada }, faltaIt); else mostrarRes(it); };
     ocupar(true); ctl = new AbortController(); cancelado = false; verProgreso(); $("#progT").textContent = file ? "Leyendo la etiqueta…" : "Buscando ese modelo…"; seguirAvance(reqId, extra);
     try {
-      const d = await api("/cotizar", { method: "POST", signal: ctl.signal, body: JSON.stringify({ request_id: reqId, refina: it.id, images: fotos,
+      const d = await api("/cotizar", { method: "POST", signal: ctl.signal, body: JSON.stringify({ request_id: reqId, modalidad: "refinamiento", refina: it.id, images: fotos,
         params: { estado: extra.estado, detalles: extra.det, notas: nota || "", vistos: [], ciudad: aj.ciudad || "La Paz", tc: aj.tc || 12.5 } }) });
       ocultarProgreso(); await listo(d, extra);
     } catch (e) {
@@ -450,10 +442,10 @@
     toast((antes && ahora && antes !== ahora ? `Cotización actualizada: antes ${bs(antes)}, ahora ${bs(ahora)}.` : "Cotización actualizada con la etiqueta.") + (extra.gratis ? " No usó otra cotización." : ""), 5200);
   }
   // Otro producto: se limpia todo lo de este (fotos, estado, detalles, notas, precio pedido y precios vistos). Los ajustes se quedan.
-  function nueva() { S.fotos = []; S.det.clear(); S.estado = "sellado"; for (const id of ["inNota", "inPiden", "inVistos"]) { const e = $("#" + id); if (e) e.value = ""; } $("#cErr").textContent = ""; $("#res").hidden = true; $("#formCot").hidden = false; verCot(); window.scrollTo(0, 0); }
+  function nueva() { guia.limpiar(); S.det.clear(); S.estado = "sellado"; for (const id of ["inNota", "inPiden", "inVistos"]) { const e = $("#" + id); if (e) e.value = ""; } $("#cErr").textContent = ""; $("#res").hidden = true; $("#formCot").hidden = false; verCot(); window.scrollTo(0, 0); }
   // Al salir de la cuenta no debe quedar nada de la persona anterior en pantalla.
   function limpiarPantalla() {
-    S.fotos = []; S.det.clear(); S.estado = "sellado";
+    guia.limpiar(); S.det.clear(); S.estado = "sellado";
     for (const id of ["inNota", "inPiden", "inVistos"]) { const e = $("#" + id); if (e) e.value = ""; }
     $("#res").replaceChildren(); $("#res").hidden = true; $("#hist").replaceChildren(); $("#histBox").hidden = true; $("#formCot").hidden = false;
   }
@@ -471,7 +463,7 @@
     $("#histBox").hidden = !hist.length || !$("#res").hidden;
     const negocio = ["emp", "neg"].includes(ME && ME.plan) || (ME && ME.admin);
     $("#histN").textContent = hist.length ? `${hist.length} producto${hist.length === 1 ? "" : "s"}` : "";
-    $("#hist").replaceChildren(...hist.map((it, i) => { const v = valorar(it), ver = it.r && it.r.nivel === "baja" && it.piden ? ["info"] : veredicto(it.piden, v);
+    $("#hist").replaceChildren(...hist.map((it, i) => { const v = valorar(it), ver = it.r && (it.r.autenticidad === "dudoso" || it.r.nivel === "baja" && it.piden) ? ["info"] : veredicto(it.piden, v);
       return h("li", { style: `--i:${Math.min(i, 12)}` }, h("button", { type: "button", onclick: () => mostrarRes(it) },
         it.thumb ? h("img", { src: it.thumb, alt: "" }) : h("span", { class: "sinimg", "aria-hidden": "true" }, "?"),
         h("span", { class: "grow" }, h("b", { text: it.r.producto || "Producto" }), h("span", { class: "mut small", text: new Date(it.t).toLocaleDateString("es-BO", { day: "numeric", month: "short" }) + (it.piden ? ` · te pedían ${bs(it.piden)}` : "") })),

@@ -1,7 +1,7 @@
 // Guarda solo las piezas fijas de la app (páginas, estilos, scripts, imágenes) para que abra rápido y sin señal.
 // Nunca guarda /api, el panel del dueño, respuestas con error ni nada de otro sitio. Cotizar siempre necesita internet.
-const V = "cuantito-v5";
-const BASE = ["/", "/app", "/cq.css", "/app.css", "/app.js", "/manifest.webmanifest", "/icons/icon-192.png"];
+const V = "cuantito-v6";
+const BASE = ["/", "/app", "/cq.css", "/app.css", "/app.js", "/captura.js", "/captura.css", "/manifest.webmanifest", "/icons/icon-192.png"];
 const PAGINAS = new Set(["/", "/app", "/negocio", "/privacidad", "/terminos"]);
 const FIJO = /\.(css|js|png|jpg|jpeg|webp|svg|ico|woff2?|webmanifest)$/i;
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(BASE)).then(() => self.skipWaiting())); });

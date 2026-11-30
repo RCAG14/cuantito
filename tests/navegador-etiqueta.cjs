@@ -1,3 +1,4 @@
+const { cargarDosFotos } = require("./captura-navegador.cjs");
 // Pruebas en navegador (celular): aviso de la etiqueta, «¿Quieres mayor precisión?» y «Falta un dato» en /app y /negocio.
 // La mejora con la etiqueta es la MISMA cotización: no descuenta otra. Las corre tests/correr.sh. Con CAPTURAS=carpeta guarda capturas.
 const { chromium } = require("playwright");
@@ -32,9 +33,10 @@ const foto = async (p, n, full) => { if (SALIDA) await p.screenshot({ path: path
   const p = await cuenta("personal", "personal");
   await p.goto(A + "/app"); await p.waitForSelector("#vCot:not([hidden])");
   const tip = (await p.textContent("#formCot").catch(() => "")) || "";
-  ok(/Si se ve la etiqueta o el modelo, el precio sale más preciso/.test(tip), "/app: aviso corto de sacar la etiqueta antes de cotizar");
+  ok(/Fotografía el frente/.test(tip), "/app: aviso corto de sacar la etiqueta antes de cotizar");
   await foto(p, "etq1-app-aviso");
   await p.fill("#inNota", "GENERICO lámpara de pared " + uniq());
+  await cargarDosFotos(p.locator("#foto"));
   await p.click("#btnCot");
   await p.waitForSelector("#res .rc", { timeout: 30000 }).catch(() => {});
   ok(await p.isVisible("#mejoraBox"), "/app: después del resultado aparece el cuadro de la etiqueta");
@@ -51,22 +53,23 @@ const foto = async (p, n, full) => { if (SALIDA) await p.screenshot({ path: path
   ok(!(await p.$("#mejoraBox")), "/app: la mejora incluida ya se usó, no se ofrece de nuevo");
   await p.waitForTimeout(1200); await foto(p, "etq3-app-mejorada");
 
-  /* ---------- /app plan Gratis: sin precio → «Falta un dato», cuenta 1, completarla no cuenta otra ---------- */
+  /* ---------- /app plan Gratis: sin precio → «Falta un dato», sin cobro, completarla consume 1 ---------- */
   const g = await cuenta("personal", null);
   await g.goto(A + "/app"); await g.waitForSelector("#vCot:not([hidden])");
   await g.fill("#inNota", "NADA taladro " + uniq());
+  await cargarDosFotos(g.locator("#foto"));
   await g.click("#btnCot");
   await g.waitForSelector("#res h2:has-text('Falta un dato')", { timeout: 30000 }).catch(() => {});
   const fd = (await g.textContent("#res").catch(() => "")) || "";
   ok(/Falta un dato para darte el precio/.test(fd) && /no te doy un número inventado/.test(fd), "/app Gratis: sin precio pide el dato que falta, sin inventar");
-  ok(/Se contó como una de tus 3 cotizaciones gratis/.test(fd), "/app Gratis: avisa que el intento contó");
-  ok((await usadas(g)) === 1, "/app Gratis: el error cuenta 1 de las 3 de la semana");
+  ok(/No se te descontó esta cotización/.test(fd), "/app Gratis: avisa que no hubo cobro");
+  ok((await usadas(g)) === 0, "/app Gratis: la falta de evidencia no consume cupo");
   await g.waitForTimeout(500); await foto(g, "etq4-app-gratis-falta-dato");
   await g.fill("#mejoraBox input:not([type=file])", "Parkside PABS 20-Li E6");
   await g.click("#mejoraBox button:has-text('Usar modelo')");
   await g.waitForSelector("#res .pill-mej", { timeout: 30000 }).catch(() => {});
   ok(await g.isVisible("#res .pill-mej"), "/app Gratis: con el modelo sale el precio");
-  ok((await usadas(g)) === 1, "/app Gratis: completarla con el modelo no contó otra");
+  ok((await usadas(g)) === 1, "/app Gratis: completarla con el modelo consumió un cupo");
 
   /* ---------- /negocio: cotización rápida con «¿Quieres mayor precisión?» ---------- */
   const q = await cuenta("emprendimiento", "emp");
@@ -74,7 +77,7 @@ const foto = async (p, n, full) => { if (SALIDA) await p.screenshot({ path: path
   await q.goto(A + "/negocio#inventario"); await listo();
   await q.click("#navMas"); await q.waitForTimeout(500);
   const menu = (await q.textContent("body")) || "";
-  ok(/Si se ve la etiqueta o el modelo, sale más preciso/.test(menu), "/negocio: la cotización rápida avisa lo de la etiqueta");
+  ok(/Fotografía el frente y la etiqueta/.test(menu), "/negocio: la cotización rápida avisa lo de la etiqueta");
   await foto(q, "etq5-negocio-menu");
   await q.click("text=Cotización profunda"); await q.waitForTimeout(800);
   if (await q.isVisible("text=Saltar")) { await q.click("text=Saltar"); await q.waitForTimeout(600); }

@@ -94,9 +94,11 @@ http.createServer((q, r) => {
     const gen = b.includes("GENERICO");
     if (parteM) { responderParte(r, parteM, esc, segunda, maxUses, gen); return; }
     let txt;
-    if (!completa && gen) txt = JSON.stringify({ marca: "", modelo: "", variante: "", producto: "Lámpara LED de pared", categoria: "Iluminación", seguro: false });
-    else if (!completa && b.includes("OTROPROD")) txt = JSON.stringify({ marca: "Bosch", modelo: "GSR 12V-15", variante: "", producto: "Taladro", categoria: "Herramientas", seguro: true });
-    else if (!completa) txt = JSON.stringify({ marca: "Parkside", modelo: "PABS 20-Li E6", variante: "20 V", producto: "Taladro", categoria: "Herramientas", seguro: true });
+    if (!completa && b.includes("FOTOILEGIBLE")) txt = JSON.stringify({ producto: "Producto", causa_imagen: "imagen_ilegible", autenticidad: "dudoso" });
+    else if (!completa && b.includes("FOTAINCOMPATIBLE")) txt = JSON.stringify({ producto: "Producto", causa_imagen: "imagen_incompatible", autenticidad: "dudoso" });
+    else if (!completa && gen) txt = JSON.stringify({ marca: "", modelo: "", variante: "", producto: "Lámpara LED de pared", categoria: "Iluminación", seguro: false, autenticidad: "generico" });
+    else if (!completa && b.includes("OTROPROD")) txt = JSON.stringify({ marca: "Bosch", modelo: "GSR 12V-15", variante: "", producto: "Taladro", categoria: "Herramientas", seguro: true, autenticidad: "original" });
+    else if (!completa) txt = JSON.stringify({ marca: "Parkside", modelo: "PABS 20-Li E6", variante: "20 V", producto: "Taladro", categoria: "Herramientas", seguro: true, autenticidad: "original" });
     else if (esc === "FALLA") txt = "no encontré nada";
     else if (esc === "SINPRECIO") txt = JSON.stringify({ ...normal, precio_nuevo_bs: {}, similares_bs: {}, marketplace_bs: {}, puesto_en_bolivia_bs: {}, origen: {} });
     else if (esc === "RARO") txt = JSON.stringify(raro);

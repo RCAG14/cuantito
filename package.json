@@ -5,7 +5,7 @@
     "build": "python3 tools/build.py",
     "dev": "python3 tools/build.py && wrangler pages dev",
     "deploy": "wrangler pages deploy public --project-name cuantito --branch main",
-    "test": "bash tests/correr.sh"
+    "test": "node tests/correr.mjs"
   },
   "devDependencies": {
     "wrangler": "4.160.0",

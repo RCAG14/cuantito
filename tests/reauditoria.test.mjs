@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { CODIGO, CLAVE_DUENO, uniq, tel, png, PNG_BYTES, totp, servidor } from "./ayuda.mjs";
+import { PAR_FOTOS, CODIGO, CLAVE_DUENO, uniq, tel, png, PNG_BYTES, totp, servidor } from "./ayuda.mjs";
 
 const A = servidor("http://127.0.0.1:8788", process.env.PERSIST);
 const S = servidor("http://127.0.0.1:8787", process.env.PERSIST_B);
@@ -58,18 +58,18 @@ test("R2-01 base de una versión anterior (sin versión anotada): vale la versi�
 /* ---------- R2-03: una cotización = un cobro, pase lo que pase ---------- */
 test("R2-03 sin número de cotización no se cotiza; el mismo número con otra foto o datos se rechaza", async () => {
   const { c } = await A.cuenta();
-  const r = await c("/cotizar", { m: "POST", b: { images: [], params: { notas: "taladro" } } });
+  const r = await c("/cotizar", { m: "POST", b: { images: PAR_FOTOS, params: { notas: "taladro" } } });
   assert.equal(r.s, 400); assert.equal(r.j.codigo, "sin_id");
   const id = "req-" + uniq() + uniq();
-  assert.equal((await c("/cotizar", { m: "POST", b: { request_id: id, images: [], params: { notas: "taladro" } } })).s, 200);
-  const otro = await c("/cotizar", { m: "POST", b: { request_id: id, images: [], params: { notas: "licuadora" } } });
+  assert.equal((await c("/cotizar", { m: "POST", b: { request_id: id, images: PAR_FOTOS, params: { notas: "taladro" } } })).s, 200);
+  const otro = await c("/cotizar", { m: "POST", b: { request_id: id, images: PAR_FOTOS, params: { notas: "licuadora" } } });
   assert.equal(otro.s, 422); assert.equal(otro.j.codigo, "id_reusado");
   assert.equal(await usadas(c), 1);
 });
 test("R2-03 cancelar de verdad: el cupo se devuelve y el resultado que llega tarde no se guarda", async () => {
   const { c } = await A.cuenta();
   const id = "req-" + uniq() + uniq();
-  const enCurso = c("/cotizar", { m: "POST", b: { request_id: id, images: [], params: { notas: "LENTO taladro" } } });
+  const enCurso = c("/cotizar", { m: "POST", b: { request_id: id, images: PAR_FOTOS, params: { notas: "LENTO taladro" } } });
   await esperar(1500);
   const can = await c("/cotizar/cancelar", { m: "POST", b: { id } });
   assert.equal(can.s, 200); assert.equal(can.j.estado, "cancelada");
@@ -80,7 +80,7 @@ test("R2-03 cancelar de verdad: el cupo se devuelve y el resultado que llega tar
 });
 test("R2-03 el servidor se cae después de reservar: al vencer el plazo se devuelve el cupo y el mismo número se puede reintentar", async () => {
   const { c } = await A.cuenta();
-  const b = { request_id: "req-" + uniq() + uniq(), images: [], params: { notas: "taladro " + uniq() } };
+  const b = { request_id: "req-" + uniq() + uniq(), images: PAR_FOTOS, params: { notas: "taladro " + uniq() } };
   assert.equal((await c("/cotizar", { m: "POST", b, h: FALLO("tras-reserva") })).s, 500);
   assert.equal(await usadas(c), 1, "mientras tanto queda reservado");
   assert.equal((await c("/cotizar", { m: "POST", b })).s, 409, "dentro del plazo no se duplica");
@@ -92,7 +92,7 @@ test("R2-03 el servidor se cae después de reservar: al vencer el plazo se devue
 });
 test("R2-03 si falla guardar el cierre: 502 «guardar», cupo devuelto y se puede reintentar", async () => {
   const { c } = await A.cuenta();
-  const b = { request_id: "req-" + uniq() + uniq(), images: [], params: { notas: "taladro " + uniq() } };
+  const b = { request_id: "req-" + uniq() + uniq(), images: PAR_FOTOS, params: { notas: "taladro " + uniq() } };
   const r = await c("/cotizar", { m: "POST", b, h: FALLO("final") });
   assert.equal(r.s, 502); assert.equal(r.j.codigo, "guardar");
   assert.equal(await usadas(c), 0);

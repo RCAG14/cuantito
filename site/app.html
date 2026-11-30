@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800;900&display=swap">
 <link rel="stylesheet" href="/cq.css">
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/captura.css">
 </head>
 <body class="app">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -79,12 +80,8 @@
   <section id="vCot" hidden>
     <div id="formCot">
       <h1 class="h1s">¿Qué quieres cotizar?</h1>
-      <div class="fotos" id="fotos"></div>
-      <div class="pick" id="foto">
-        <label class="btn btn-primary btn-cam"><svg width="24" height="24" aria-hidden="true"><use href="#cam"/></svg>Tomar foto<input type="file" accept="image/*" capture="environment" id="inCam" hidden></label>
-        <label class="btn btn-ghost"><svg width="22" height="22" aria-hidden="true"><use href="#img"/></svg>Galería o captura<input type="file" accept="image/*" multiple id="inGal" hidden></label>
-      </div>
-      <p class="tip">📷 <b>Si se ve la etiqueta o el modelo, el precio sale más preciso.</b> Puedes agregarla como segunda foto (hasta 3 del mismo producto).</p>
+      <div id="foto"></div>
+      <button class="btn btn-primary btn-lg" id="btnCot" type="button" disabled>Buscar precio</button>
       <label class="lbl" for="inNota">Marca o modelo <span class="mut">(opcional)</span></label>
       <input id="inNota" maxlength="120" placeholder="Ej: Parkside PABS 20-Li E6">
       <p class="lbl">¿En qué estado está?</p>
@@ -95,7 +92,6 @@
       <label class="lbl" for="inVistos">¿Viste precios de productos parecidos? <span class="mut">(opcional, en Bs)</span></label>
       <input id="inVistos" inputmode="text" maxlength="60" placeholder="Ej: 70, 120, 250">
       <p class="mut small">Si buscaste en Marketplace, anota aquí los precios que viste y Cuantito los compara por ti.</p>
-      <button class="btn btn-primary btn-lg" id="btnCot" type="button">Cotizar</button>
       <p class="err" id="cErr" role="alert"></p>
     </div>
     <div id="prog" class="card prog" hidden aria-live="polite">
@@ -116,6 +112,7 @@
 
 <div class="ov" id="ov" hidden><div class="sheet card" role="dialog" aria-modal="true" aria-labelledby="ovT"><button class="x" type="button" id="ovX" aria-label="Cerrar">×</button><div id="ovB"></div></div></div>
 <div class="toast" id="toast" role="status"></div>
+<script src="/captura.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

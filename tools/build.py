@@ -60,6 +60,8 @@ cab = '''<!doctype html>
 <link rel="icon" href="/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="/captura.css">
+<script src="/captura.js"></script>
 <script src="/cloud.js"></script>
 '''
 html = html.replace('<meta name="claude:viewport-fit-sides" content="cover">\n', '')
