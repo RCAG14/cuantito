@@ -4,7 +4,7 @@ const B = "http://127.0.0.1:8788/api", ORIGEN = "http://127.0.0.1:8788", F = "/t
 const paso = process.argv[2];
 let fallas = 0; const ok = (c, m) => { console.log((c ? "PASA " : "FALLA") + " " + m); if (!c) fallas++; };
 function cli() { let ck = ""; return async (p, o = {}) => { const h = { origin: ORIGEN }; let body = o.raw; if (o.b) { h["content-type"] = "application/json"; body = JSON.stringify(o.b); } if (ck) h.cookie = ck; const r = await fetch(B + p, { method: o.m || "GET", headers: h, body }); const sc = r.headers.get("set-cookie"); if (sc) ck = sc.split(";")[0]; let j = {}; try { j = await r.json(); } catch (e) {} return { s: r.status, j }; }; }
-import { PNG_BYTES as PNG } from "./ayuda.mjs";
+import { PAR_FOTOS, PNG_BYTES as PNG } from "./ayuda.mjs";
 const pagar = (c, plan) => { const fd = new FormData(); fd.append("plan", plan); fd.append("foto", new Blob([PNG], { type: "image/png" }), "c.png"); return c("/pago", { m: "POST", raw: fd }); };
 const nuevoTel = () => String(72000000 + Math.floor(Math.random() * 999999));
 (async () => {
@@ -28,7 +28,7 @@ const nuevoTel = () => String(72000000 + Math.floor(Math.random() * 999999));
       ok(res.j.pagos.some((x) => x.id === "duplicado1" && x.estado === "pendiente") && res.j.pagos.some((x) => x.id === D.pago), "no se borró ningún pago");
       const n = cli(), alta = await n("/signup", { m: "POST", b: { tipo: "personal", negocio: "N", email: "m" + Date.now() + "@gmail.com", wa: nuevoTel(), pass: "clave-nueva-1" } });
       ok(alta.s === 503 && alta.j.codigo === "mantenimiento", "en mantenimiento no se crean cuentas (503)");
-      const cot = await c("/cotizar", { m: "POST", b: { request_id: "ensayo-m-" + Date.now(), images: [], params: { notas: "taladro" } } });
+      const cot = await c("/cotizar", { m: "POST", b: { request_id: "ensayo-m-" + Date.now(), modalidad: "rapida", images: PAR_FOTOS, params: { notas: "taladro" } } });
       ok(cot.s === 503 && cot.j.codigo === "mantenimiento", "en mantenimiento no se cotiza (503)");
       ok((await pagar(c, "pro")).s === 503, "en mantenimiento no se reciben pagos");
       await dueno("/admin/confirmar", { m: "POST", b: { pass: D.dueno.pass } });
@@ -44,7 +44,10 @@ const nuevoTel = () => String(72000000 + Math.floor(Math.random() * 999999));
       const a = await dueno("/admin/pago", { m: "POST", b: { id: D.pago, accion: "aprobar", banco: "bnb", ref: "ENSAYO1", monto: 49, fecha: new Date(Date.now() - 4 * 36e5).toISOString().slice(0, 10) } });
       ok(a.s === 200, "se aprueba con la versión nueva");
       ok((await c("/me")).j.me.plan === "personal", "el cliente tiene su plan");
-      ok((await c("/cotizar", { m: "POST", b: { request_id: "ensayo-" + Date.now(), images: [], params: { notas: "taladro" } } })).s === 200, "cotiza con la versión nueva");
+      const rapida = (notas) => c("/cotizar", { m: "POST", b: { request_id: "ensayo-" + crypto.randomUUID(), modalidad: "rapida", images: PAR_FOTOS, params: { notas } } });
+      ok((await rapida("taladro")).s === 200, "cotiza con dos fotos en la versión nueva");
+      const img = await rapida("FOTOILEGIBLE");
+      ok(img.s === 200 && img.j.erroresImagen === 1 && img.j.cobrada === false, "la base migrada registra una exención semanal");
     } else {
       ok((await c("/me")).j.me.plan === "personal", "el plan activado sigue (versión anterior)");
       const nc = cli();
