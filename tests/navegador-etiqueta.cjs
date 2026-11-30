@@ -92,6 +92,20 @@ const foto = async (p, n, full) => { if (SALIDA) await p.screenshot({ path: path
   ok((await usadas(q)) === u2, "/negocio: mejorar no descontó otra cotización");
   await q.waitForTimeout(1200); await foto(q, "etq7-negocio-mejorada");
 
+  /* ---------- /negocio: pantalla «Hola, …» con la barra de abajo visible ---------- */
+  const z = await cuenta("negocio", "neg");
+  await z.goto(A + "/negocio"); await z.waitForSelector(".cq-home", { timeout: 20000 }).catch(() => {});
+  await z.waitForTimeout(800);
+  ok(await z.isVisible(".cq-home .cq-cam"), "/negocio: al entrar sale «Hola» con «Tomar foto»");
+  const tapa = await z.evaluate(() => { const n = document.getElementById("nav"), r = n.getBoundingClientRect(), x = document.elementFromPoint(r.left + r.width / 4, r.top + r.height / 2); return !!(x && x.closest("#nav")); });
+  ok(await z.isVisible("#nav") && tapa, "/negocio: en la pantalla de inicio se ve y se puede tocar la barra de abajo");
+  const cam = await z.evaluate(() => { const c = document.querySelector(".cq-cam").getBoundingClientRect(), n = document.getElementById("nav").getBoundingClientRect(); return c.bottom <= n.top; });
+  ok(cam, "/negocio: la barra no tapa el botón de la cámara");
+  await foto(z, "etq8-negocio-inicio-con-barra");
+  await z.click("#nav a[href='#inventario']");
+  await z.waitForTimeout(800);
+  ok(!(await z.$(".cq-home")) && /inventario/.test(z.url()), "/negocio: tocar «Inventario» en la barra cierra el inicio y abre el inventario");
+
   ok(errs.length === 0, "Sin errores de JavaScript" + (errs.length ? ": " + errs.join(" | ") : ""));
   await b.close();
   process.exit(fallas ? 1 : 0);
