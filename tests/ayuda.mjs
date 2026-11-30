@@ -27,6 +27,7 @@ export function jpeg(ancho = 240, alto = 240) {
   const sos = Buffer.from([0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0]);
   return Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]), sof, sos, Buffer.alloc(60, 7), Buffer.from([0xff, 0xd9])]);
 }
+export const PAR_FOTOS = [jpeg(), jpeg(260, 240)].map((b) => "data:image/jpeg;base64," + b.toString("base64"));
 export const JPG = "data:image/jpeg;base64," + jpeg().toString("base64");
 
 // Código de 6 números de una app de autenticación (TOTP, RFC 6238), para probar la verificación en 2 pasos
@@ -41,7 +42,7 @@ export function totp(secreto, t = Date.now()) {
 // Un «servidor» de pruebas: su dirección y su carpeta de base local
 export function servidor(BASE, PERSIST) {
   const B = BASE + "/api";
-  let ipN = 0;
+  let ipN = crypto.randomInt(10_000, 55_000);
   // Cliente con su propia cookie y su propia IP simulada
   function cli(ip = "10." + (BASE.endsWith("8787") ? 2 : 1) + "." + Math.floor(++ipN / 250) + "." + (ipN % 250)) {
     let ck = "";
@@ -61,7 +62,7 @@ export function servidor(BASE, PERSIST) {
   }
   function sql(q) { // ejecuta SQL en la base LOCAL de pruebas (para simular el paso del tiempo o datos viejos)
     if (!PERSIST) throw new Error("Falta PERSIST");
-    const r = execFileSync("npx", ["wrangler", "d1", "execute", "cuantito", "--local", "--persist-to", PERSIST, "--command", q, "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const r = execFileSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "execute", "cuantito", "--local", "--persist-to", PERSIST, "--command", q, "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     return JSON.parse(r)[0].results;
   }
   async function cuenta(tipo = "personal", extra = {}) {
@@ -88,6 +89,6 @@ export function servidor(BASE, PERSIST) {
   }
   // aprobar como lo hace el dueño: banco, número de operación, monto y fecha que ve en SU banco
   const aprobar = (d, id, extra = {}) => d("/admin/pago", { m: "POST", b: { id, accion: "aprobar", banco: "bnb", ref: "OP" + uniq().toUpperCase(), monto: 999, fecha: dia(), ...extra } });
-  const cotizar = (c, notas, extra = {}, h) => c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq() + uniq(), images: [], params: { notas }, ...extra }, h });
+  const cotizar = (c, notas, extra = {}, h) => c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq() + uniq(), images: extra.refina ? [] : PAR_FOTOS, params: { notas }, ...extra }, h });
   return { B, BASE, cli, sql, cuenta, dueno, confirmar, darPlan, pagar, aprobar, cotizar };
 }

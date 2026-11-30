@@ -1,3 +1,4 @@
+const { cargarDosFotos } = require("./captura-navegador.cjs");
 // Pruebas en navegador de la reauditoría: R2-02 (datos de una cuenta nunca se ven en otra), R2-03 (recuperar una
 // cotización al recargar) y R2-05 (anti-robots en los dos caminos de registro). Las corre tests/correr.sh.
 const { chromium } = require("playwright");
@@ -71,7 +72,7 @@ const TS_FALSO = `window.turnstile = { render(sel, o) { const e = document.query
   const c3 = await contexto(), q = await c3.newPage();
   await post(c3, A, "/signup", { tipo: "personal", negocio: "Cliente " + uniq(), email: uniq() + "@gmail.com", wa: tel(), pass: "clave-segura-123" });
   await q.goto(A + "/app"); await q.waitForSelector("#vCot:not([hidden])");
-  await q.fill("#inNota", "LENTO taladro " + uniq()); await q.click("#btnCot"); await q.waitForTimeout(1500);
+  await q.fill("#inNota", "LENTO taladro " + uniq()); await cargarDosFotos(q.locator("#foto")); await q.click("#btnCot"); await q.waitForTimeout(1500);
   await q.reload(); await q.waitForSelector("#vCot:not([hidden])");
   ok(await q.isVisible("#prog"), "Al recargar, la app sigue esperando la misma cotización");
   await q.waitForSelector("#res .rc", { timeout: 30000 }).catch(() => {});

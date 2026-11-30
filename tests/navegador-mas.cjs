@@ -1,3 +1,4 @@
+const { cargarDosFotos } = require("./captura-navegador.cjs");
 // Pruebas en navegador (celular) del botón «+» (cotización rápida y profunda), de «Lo último que guardaste», de pasar
 // una cotización del cotizador rápido (/app) al inventario, del menú ☰ y de la barra del plan arriba que se va sola.
 // Las corre tests/correr.sh. Con CAPTURAS=carpeta guarda capturas.
@@ -5,7 +6,6 @@ const { chromium } = require("playwright");
 const path = require("path");
 const A = process.env.BASE || "http://127.0.0.1:8788";
 const SALIDA = process.env.CAPTURAS || "";
-const FOTO = path.join(__dirname, "..", "public", "img", "ej-reloj-1.jpg");
 let fallas = 0;
 const ok = (c, m) => { console.log((c ? "PASA " : "FALLA") + " " + m); if (!c) fallas++; };
 const tel = () => String(74000000 + Math.floor(Math.random() * 8999999));
@@ -56,12 +56,15 @@ const foto = async (p, n) => { if (SALIDA) await p.screenshot({ path: path.join(
   await p.click("#navMas"); await p.waitForTimeout(500);
   ok(await p.isVisible("text=Cotización rápida") && await p.isVisible("text=Cotización profunda"), "Al tocar «+» salen «Cotización rápida» y «Cotización profunda»");
   await foto(p, "m3-mas-opciones");
-  // rápida: abre la cámara y cotiza sola al llegar la foto, sin preguntas
-  const [fc] = await Promise.all([p.waitForEvent("filechooser", { timeout: 5000 }), p.click("text=Cotización rápida")]);
-  ok(!!fc, "Cotización rápida abre la cámara directo");
-  await fc.setFiles(FOTO);
+  let apertura = false;
+  p.once("filechooser", () => { apertura = true; });
+  await p.click("text=Cotización rápida");
+  const guia = p.locator("#modal .cq-guia");
+  await cargarDosFotos(guia);
+  ok(!apertura, "Cotización rápida muestra guía sin abrir la cámara automáticamente");
+  await guia.getByRole("button", { name: "Buscar precio" }).click();
   await p.waitForSelector("#resTag", { timeout: 25000 }).catch(() => {});
-  ok(await p.isVisible("#resTag"), "Con solo la foto ya sale el precio (sin tocar nada más)");
+  ok(await p.isVisible("#resTag"), "Las dos fotos confirmadas producen el resultado");
   ok(!/object Object/.test(await p.textContent("#resBox")), "La comparativa dice en qué tiendas buscó (no «[object Object]»)");
   await p.waitForTimeout(1200); await foto(p, "m4-rapida-precio");
   // guardar y verlo arriba en el inventario
@@ -85,7 +88,7 @@ const foto = async (p, n) => { if (SALIDA) await p.screenshot({ path: path.join(
   await p.goto(A + "/app"); await p.waitForURL(/\/negocio#inventario/, { timeout: 15000 }).catch(() => {});
   ok(/\/negocio#inventario$/.test(p.url()), "Al ingresar con un plan de negocio, entra a /negocio#inventario (" + p.url() + ")");
   await p.goto(A + "/app?sencillo"); await p.waitForSelector("#vCot:not([hidden])");
-  await p.setInputFiles("#inGal", FOTO); await p.waitForSelector("#fotos img");
+  await cargarDosFotos(p.locator("#foto"));
   await p.click("#btnCot"); await p.waitForSelector("#res .rc", { timeout: 25000 });
   const titulo = (await p.textContent("#res .rc h2, #res .rc h3").catch(() => "")) || "";
   ok(await p.isVisible("button:has-text('Guardar en mi inventario')"), "/app: hay un botón «Guardar en mi inventario»");

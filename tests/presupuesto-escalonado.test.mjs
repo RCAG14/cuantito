@@ -3,7 +3,7 @@
 // Se prueba con los dos motores: el 1.2 (por defecto: búsquedas en paralelo) y el 1.1 (anterior, queda de respaldo con MOTOR=1.1).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { servidor, JPG } from "./ayuda.mjs";
+import { PAR_FOTOS, servidor, JPG } from "./ayuda.mjs";
 
 const A = servidor("http://127.0.0.1:8788", process.env.PERSIST);
 let diaN = 0;
@@ -138,7 +138,7 @@ test("[motor-1.2] Las tres búsquedas van a la vez: con llamadas de 4 s tarda ~1
 test("[motor-1.2] Resultado preliminar mientras investiga: solo con precio exacto del mismo modelo, sin veredicto", async () => {
   const { c } = await pagada(); const h = diaPrueba("1.2");
   const id = "req-pre-" + Date.now();
-  const enCurso = c("/cotizar", { m: "POST", b: { request_id: id, images: [], params: { notas: "LENTO taladro" } }, h });
+  const enCurso = c("/cotizar", { m: "POST", b: { request_id: id, images: PAR_FOTOS, params: { notas: "LENTO taladro" } }, h });
   let visto = null, fases = new Set();
   for (let i = 0; i < 40 && !visto; i++) {
     await esperar(500);
@@ -170,7 +170,7 @@ test("[motor-1.2] Si el celular se desconecta o cambia de pantalla, la investiga
   const ctl = new AbortController();
   const corte = fetch("http://127.0.0.1:8788/api/cotizar", { method: "POST", signal: ctl.signal,
     headers: { "content-type": "application/json", origin: "http://127.0.0.1:8788", cookie: c.cookie(), ...h },
-    body: JSON.stringify({ request_id: id, images: [], params: { notas: "LENTO taladro" } }) }).catch(() => null);
+    body: JSON.stringify({ request_id: id, images: PAR_FOTOS, params: { notas: "LENTO taladro" } }) }).catch(() => null);
   await esperar(1500); ctl.abort(); await corte;
   let e = null;
   for (let i = 0; i < 40; i++) { await esperar(700); e = (await c("/cotizar/estado?id=" + id)).j; if (e.estado !== "procesando") break; }
@@ -181,7 +181,7 @@ test("[motor-1.2] Si el celular se desconecta o cambia de pantalla, la investiga
 
 test("[motor-1.2] Producto conocido (ya en el catálogo): sale en segundos y sin buscar en internet", async () => {
   const a = await pagada(), b = await pagada(); const h = diaPrueba("1.2");
-  const q = (x) => x.c("/cotizar", { m: "POST", b: { request_id: "req-" + Date.now() + "-" + Math.random().toString(36).slice(2), images: [JPG], params: { tc: 12.5, ciudad: "Sucre" } }, h });
+  const q = (x) => x.c("/cotizar", { m: "POST", b: { request_id: "req-" + Date.now() + "-" + Math.random().toString(36).slice(2), images: PAR_FOTOS, params: { tc: 12.5, ciudad: "Sucre" } }, h });
   assert.equal((await q(a)).s, 200);
   const t = Date.now(); const r = await q(b);
   assert.equal(JSON.parse(r.j.text).reutilizado, true);

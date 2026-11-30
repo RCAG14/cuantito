@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { CODIGO, CLAVE_DUENO, uniq, tel, JPG, servidor } from "./ayuda.mjs";
+import { PAR_FOTOS, CODIGO, CLAVE_DUENO, uniq, tel, servidor } from "./ayuda.mjs";
 const { B, cli, sql: sqlR, cuenta, dueno, darPlan, pagar, aprobar } = servidor(process.env.BASE || "http://127.0.0.1:8788", process.env.PERSIST);
 const sql = (q) => JSON.stringify([{ results: sqlR(q) }]);
 void CLAVE_DUENO;
@@ -127,7 +127,7 @@ test("Renovar antes de tiempo suma 30 días pero no regala cupo nuevo", async ()
   const { c } = await cuenta();
   let p = (await pagar(c, "personal")).j.id;
   assert.equal((await aprobar(d, p)).s, 200);
-  const r1 = await c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: [], params: { notas: "taladro parkside" } } });
+  const r1 = await c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: PAR_FOTOS, params: { notas: "taladro parkside" } } });
   assert.equal(r1.s, 200, JSON.stringify(r1.j));
   const antes = (await c("/me")).j.me;
   assert.equal(antes.usadas, 1);
@@ -172,7 +172,7 @@ test("Live: plan gratis 403; plan Negocio crea enlace y el código se guarda sol
 test("Cotizar: repetir el mismo request_id no cobra dos veces y devuelve lo mismo", async () => {
   const { c } = await cuenta();
   const id = "req-" + uniq();
-  const b = { request_id: id, images: [], params: { notas: "taladro parkside " + uniq() } };
+  const b = { request_id: id, images: PAR_FOTOS, params: { notas: "taladro parkside " + uniq() } };
   const r1 = await c("/cotizar", { m: "POST", b });
   const r2 = await c("/cotizar", { m: "POST", b });
   assert.equal(r1.s, 200); assert.equal(r2.s, 200); assert.equal(r1.j.id, r2.j.id);
@@ -182,25 +182,25 @@ test("Cotizar: repetir el mismo request_id no cobra dos veces y devuelve lo mism
 });
 test("Dos pedidos iguales al mismo tiempo: uno espera (409 procesando), se cobra uno", async () => {
   const { c } = await cuenta();
-  const b = { request_id: "req-" + uniq(), images: [], params: { notas: "LENTO taladro" } };
+  const b = { request_id: "req-" + uniq(), images: PAR_FOTOS, params: { notas: "LENTO taladro" } };
   const rs = await Promise.all([c("/cotizar", { m: "POST", b }), c("/cotizar", { m: "POST", b })]);
   assert.deepEqual(rs.map((r) => r.s).sort(), [200, 409]);
   assert.equal(rs.find((r) => r.s === 409).j.codigo, "procesando");
   assert.equal((await c("/me")).j.me.usadas, 1);
 });
-test("Respuesta sin precios útiles: no_cotizable; en plan pagado no se descuenta, en Gratis sí cuenta", async () => {
+test("Respuesta sin precios útiles: no_cotizable; no se descuenta en ningún plan", async () => {
   const p = await cuenta(); await darPlan(p.me.cuenta, "personal");
-  const r = await p.c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: [], params: { notas: "SINPRECIO cosa" } } });
+  const r = await p.c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: PAR_FOTOS, params: { notas: "SINPRECIO cosa" } } });
   assert.equal(r.s, 200); assert.equal(r.j.noCotizable, true); assert.equal(r.j.cobrada, false);
   assert.equal((await p.c("/me")).j.me.usadas, 0);
   const { c } = await cuenta();
-  const g = await c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: [], params: { notas: "SINPRECIO cosa" } } });
-  assert.equal(g.s, 200); assert.equal(g.j.noCotizable, true); assert.equal(g.j.cobrada, true);
-  assert.equal((await c("/me")).j.me.usadas, 1, "en el Gratis cada intento cuenta");
+  const g = await c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: PAR_FOTOS, params: { notas: "SINPRECIO cosa" } } });
+  assert.equal(g.s, 200); assert.equal(g.j.noCotizable, true); assert.equal(g.j.cobrada, false);
+  assert.equal((await c("/me")).j.me.usadas, 0, "en el Gratis solo cuentan errores de imagen y resultados útiles");
 });
 test("Respuesta rara de la IA se limpia: textos cortados, sin HTML, números válidos, fuentes reales", async () => {
   const { c } = await cuenta();
-  const r = await c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: [], params: { notas: "RARO cosa" } } });
+  const r = await c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: PAR_FOTOS, params: { notas: "RARO cosa" } } });
   assert.equal(r.s, 200, JSON.stringify(r.j));
   const x = JSON.parse(r.j.text);
   assert.ok(x.producto.length <= 80 && !/[<>]/.test(x.producto));
@@ -213,26 +213,26 @@ test("Respuesta rara de la IA se limpia: textos cortados, sin HTML, números vá
 });
 test("Nivel alta solo con fuente local real: la fuente inventada se quita y baja a media", async () => {
   const { c } = await cuenta();
-  const r = await c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: [], params: { notas: "taladro" } } });
+  const r = await c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: PAR_FOTOS, params: { notas: "taladro" } } });
   const x = JSON.parse(r.j.text);
   assert.ok(!x.fuentes.some((f) => f.url.includes("inventada")), "la URL que la búsqueda no devolvió no aparece");
   assert.equal(x.nivel, "media");
 });
-test("Fallo del proveedor: 502 con código; en plan pagado el cupo se devuelve, en Gratis cuenta", async () => {
+test("Fallo del proveedor: 502 con código; el cupo se devuelve en todos los planes", async () => {
   const p = await cuenta(); await darPlan(p.me.cuenta, "personal");
-  const r = await p.c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: [], params: { notas: "ERROR500" } } });
+  const r = await p.c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: PAR_FOTOS, params: { notas: "ERROR500" } } });
   assert.equal(r.s, 502); assert.equal(r.j.codigo, "proveedor"); assert.equal(r.j.cobrada, false);
   assert.equal((await p.c("/me")).j.me.usadas, 0);
   const { c } = await cuenta();
-  const g = await c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: [], params: { notas: "ERROR500" } } });
-  assert.equal(g.s, 502); assert.equal(g.j.cobrada, true); assert.match(g.j.error, /cont/i);
-  assert.equal((await c("/me")).j.me.usadas, 1);
+  const g = await c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: PAR_FOTOS, params: { notas: "ERROR500" } } });
+  assert.equal(g.s, 502); assert.equal(g.j.cobrada, false); assert.match(g.j.error, /No se descontó/);
+  assert.equal((await c("/me")).j.me.usadas, 0);
 });
 test("Catálogo compartido: foto sola se reutiliza; con otro dólar o con notas/precios vistos NO", async () => {
   const d = await dueno(); await d("/admin/confirmar", { m: "POST", b: { pass: "clave-del-dueno-1" } });
   await d("/admin/catalogo/borrar", { m: "POST", b: { todo: true } });
   const a = await cuenta(), b = await cuenta(), e = await cuenta(), f = await cuenta();
-  const q = (cl, params) => cl.c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: [JPG], params: { tc: 12.5, ...params } } });
+  const q = (cl, params) => cl.c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: PAR_FOTOS, params: { tc: 12.5, ...params } } });
   const r1 = await q(a, {});
   assert.equal(r1.s, 200, JSON.stringify(r1.j));
   assert.ok(!JSON.parse(r1.j.text).reutilizado);
@@ -243,17 +243,17 @@ test("Catálogo compartido: foto sola se reutiliza; con otro dólar o con notas/
   const r4 = await q(f, { vistos: [123] });
   assert.ok(!JSON.parse(r4.j.text).reutilizado, "con precios vistos por el usuario: no se usa ni se guarda");
   const cat = (await d("/admin/catalogo")).j.filas;
-  assert.ok(cat.every((x) => x.clave.startsWith("v2|")));
+  assert.ok(cat.every((x) => x.clave.startsWith("v3|original|")));
   assert.equal(cat.length, 2, "se guardaron solo los dos resultados sin datos privados (dólar 12,5 y dólar 10)");
 });
 test("Foto que no es imagen de verdad se rechaza", async () => {
   const { c } = await cuenta();
-  const r = await c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: ["data:image/jpeg;base64,QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo="], params: {} } });
+  const r = await c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: ["data:image/jpeg;base64,QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo=", PAR_FOTOS[1]], params: {} } });
   assert.equal(r.s, 400); assert.equal(r.j.codigo, "foto");
 });
 test("Reportar error de identificación llega al panel del dueño", async () => {
   const { c } = await cuenta();
-  const r = await c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: [], params: { notas: "taladro" } } });
+  const r = await c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: PAR_FOTOS, params: { notas: "taladro" } } });
   assert.equal((await c("/reporte", { m: "POST", b: { id: r.j.id, motivo: "no es ese modelo" } })).s, 200);
   const d = await dueno();
   assert.ok((await d("/admin/resumen")).j.denuncias.some((x) => x.motivo === "no es ese modelo"));
@@ -265,10 +265,10 @@ test("Presupuesto: el cupo de los gratis se llena y se pausan, pero los pagados 
   const g = await cuenta(), p = await cuenta();
   await darPlan(p.me.cuenta, "personal");
   sql(`INSERT INTO presup (k, micro) VALUES ('d${dia}', 1150000), ('dg${dia}', 1150000) ON CONFLICT(k) DO UPDATE SET micro=excluded.micro`);
-  const rg = await g.c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: [], params: { notas: "taladro" } } });
+  const rg = await g.c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: PAR_FOTOS, params: { notas: "taladro" } } });
   assert.equal(rg.s, 503); assert.equal(rg.j.codigo, "presupuesto");
   assert.equal((await g.c("/me")).j.me.usadas, 0, "al gratis no se le descontó");
-  const rp = await p.c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: [], params: { notas: "taladro" } } });
+  const rp = await p.c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: PAR_FOTOS, params: { notas: "taladro" } } });
   assert.equal(rp.s, 200, JSON.stringify(rp.j));
   const d = await dueno(); const gs = (await d("/admin/resumen")).j.gasto;
   assert.ok(gs.hoy > 1.15 && gs.hoy < 1.23, "la reserva se ajustó al costo real: " + gs.hoy);
@@ -280,7 +280,7 @@ test("Presupuesto: el cupo de los gratis se llena y se pausan, pero los pagados 
 });
 test("Cupo atómico: 5 pedidos a la vez de un gratis, como máximo 3 pasan", async () => {
   const { c } = await cuenta();
-  const rs = await Promise.all([1, 2, 3, 4, 5].map(() => c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: [], params: { notas: "taladro " + uniq() } } })));
+  const rs = await Promise.all([1, 2, 3, 4, 5].map(() => c("/cotizar", { m: "POST", b: { request_id: "req-" + uniq(), images: PAR_FOTOS, params: { notas: "taladro " + uniq() } } })));
   assert.ok(rs.filter((r) => r.s === 200).length <= 3);
   assert.ok((await c("/me")).j.me.usadas <= 3);
 });

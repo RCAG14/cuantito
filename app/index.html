@@ -2030,8 +2030,8 @@ function agregarArchivos(files) {
   if (S.res) S.stale = true;
   haptic(); renderFotos(); renderRes();
 }
-$("#inCam").addEventListener("change", (e) => { agregarArchivos(e.target.files); e.target.value = ""; seguirRapida(); });
-$("#inGal").addEventListener("change", (e) => { agregarArchivos(e.target.files); e.target.value = ""; seguirRapida(); });
+$("#inCam").addEventListener("change", (e) => { agregarArchivos(e.target.files); e.target.value = ""; });
+$("#inGal").addEventListener("change", (e) => { agregarArchivos(e.target.files); e.target.value = ""; });
 $("#strip").addEventListener("dragover", (e) => e.preventDefault());
 $("#strip").addEventListener("drop", (e) => { e.preventDefault(); if (e.dataTransfer && e.dataTransfer.files) agregarArchivos(e.dataTransfer.files); });
 $("#inNotas").addEventListener("input", (e) => { S.notas = e.target.value; });
@@ -2137,7 +2137,8 @@ function promptIA(n) {
     "5. Precio de venta NUEVO en Bolivia hoy, en Bs. No apliques descuentos por estado: eso lo calcula la app.",
     "No inventes enlaces ni nombres de vendedores. Si no sabes un precio, pon 0.",
     "Responde SOLO con un objeto JSON con estas claves:",
-    '{"producto":"nombre corto en español","marca":"","modelo":"","categoria":"","confianza":0,"origen":{"pais":"","tienda":"","razon":"","moneda":"USD","min":0,"max":0,"usd_min":0,"usd_max":0},"puesto_en_bolivia_bs":{"min":0,"max":0},"marketplace_bs":{"min":0,"tipico":0,"max":0},"precio_nuevo_bs":{"min":0,"tipico":0,"max":0},"busqueda":"2 a 4 palabras para buscarlo en Marketplace","colores":["colores visibles"],"piezas_esperadas":["lo que normalmente trae la caja, máximo 6"],"titulo":"título para Marketplace, máximo 60 caracteres","descripcion":"2 a 4 frases honestas en español sencillo","fuentes":"1 frase: en qué te basas (tiendas o tipos de aviso), sin enlaces","alerta":"1 frase con algo que el vendedor debe revisar, o vacío"}',
+    '{"producto":"nombre corto en español","marca":"","modelo":"","categoria":"","autenticidad":"original|generico|dudoso","confianza":0,"origen":{"pais":"","tienda":"","razon":"","moneda":"USD","min":0,"max":0,"usd_min":0,"usd_max":0},"puesto_en_bolivia_bs":{"min":0,"max":0},"marketplace_bs":{"min":0,"tipico":0,"max":0},"precio_nuevo_bs":{"min":0,"tipico":0,"max":0},"busqueda":"2 a 4 palabras para buscarlo en Marketplace","colores":["colores visibles"],"piezas_esperadas":["lo que normalmente trae la caja, máximo 6"],"titulo":"título para Marketplace, máximo 60 caracteres","descripcion":"2 a 4 frases honestas en español sencillo","fuentes":"1 frase: en qué te basas (tiendas o tipos de aviso), sin enlaces","alerta":"1 frase con algo que el vendedor debe revisar, o vacío"}',
+    "Inferir autenticidad (original, generico, dudoso). Si es un genérico, busca solo alternativas de su mismo tipo y características, sin usar los precios ni la marca del original. Si hay dudas, usa solo comparables genéricos verificados y advierte que hay que confirmar marca y modelo antes de comprar.",
     "confianza va de 0 a 100. Si no reconoces el producto, pon confianza baja y di en alerta qué foto falta (por ejemplo la etiqueta con el modelo)."
   ].filter(Boolean).join("\n");
 }
@@ -2147,7 +2148,8 @@ function normRes(o) {
   const r2 = (n) => Math.round(n * 100) / 100;
   const str = (v, m) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, m);
   const arr = (v, n, m) => Array.isArray(v) ? v.slice(0, n).map((x) => str(x, m)).filter(Boolean) : [];
-  const p = o.precio_nuevo_bs || o.precio || {};
+  const p = [o.precio_nuevo_bs, o.precio, o.marketplace_bs, o.similares_bs, o.puesto_en_bolivia_bs]
+    .find((r) => r && [r.min, r.tipico, r.max].some(num)) || {};
   let t = num(p.tipico), mn = num(p.min), mx = num(p.max);
   if (!t) t = mn && mx ? (mn + mx) / 2 : (mn || mx);
   if (!t) throw { code: "sin_precio" };
@@ -2180,6 +2182,9 @@ function normRes(o) {
     busqueda: str(o.busqueda, 60) || [marca, producto].filter(Boolean).join(" ").slice(0, 60),
     colores: arr(o.colores, 6, 24), piezas: arr(o.piezas_esperadas || o.piezas, 6, 40),
     titulo: str(o.titulo, 80) || producto, descripcion: str(o.descripcion, 600),
+    autenticidad: ["original", "generico", "dudoso"].includes(o.autenticidad) ? o.autenticidad : null,
+    referencias: Array.isArray(o.referencias || o.fuentes) ? (o.referencias || o.fuentes).filter((f) => f && typeof f.url === "string" && /^https:\/\//.test(f.url)).slice(0, 6) : [],
+    consultado: typeof o.consultado === "string" ? o.consultado : "",
     fuentes: str(Array.isArray(o.fuentes) ? [...new Set(o.fuentes.map((f) => f && (f.tienda || "")).filter(Boolean))].join(", ") || o.por_que : (o.fuentes || o.por_que), 240), alerta: str(o.alerta, 220)
   };
 }
@@ -2235,30 +2240,33 @@ function avanceScan(st) {
     h("small", { text: `Resultado preliminar · ${p.s || "…"} s` + (quien ? " · " + quien : "") }),
     h("b", { class: "num", text: p.min === p.max ? bs(p.min) : `Bs ${fmt(p.min)}–${fmt(p.max)}` }),
     h("p", { text: p.base === "local" ? "Nuevo en Bolivia, con precios del mismo modelo en Bolivia." : p.base === "revision" ? "Nuevo en Bolivia, ya revisado; buscando más fuentes." : "Nuevo en Bolivia, según su precio de origen + traerlo." }),
+    p.fuente && /^https:\/\//.test(p.fuente.url) ? h("a", { href: p.fuente.url, target: "_blank", rel: "noopener noreferrer", text: (p.fuente.tienda || "Fuente") + " · confianza " + p.confianza }) : null,
     h("span", { class: "st", text: st.fase === "ampliando" ? "Confirmando con más fuentes…" : "Verificando precios locales…" }),
     h("span", { class: "bar", "aria-hidden": "true" }, h("i")),
     h("p", { class: "hint", text: "Todavía no te digo si comprar o no: espera el resultado final." }));
   const viejo = card.querySelector(".scan-pre"); if (viejo) viejo.replaceWith(caja); else card.insertBefore(caja, step);
 }
 const PASOS = ["Reconociendo el producto…", "Leyendo marca y modelo…", "Precio en su país de origen…", "Cuánto sale traerlo a Bolivia…", "Comparando con Marketplace…", "Ajustando por estado y margen…"];
-function showScan(on, ejemplo) {
+function showScan(on, ejemplo, rapida) {
   const box = $("#resBox");
   clearInterval(scanTimer);
   $("#btnCotizar").disabled = on;
   if (!on) return;
   const cover = S.fotos[0];
-  const stepEl = h("p", { class: "scan-step", text: PASOS[0] });
+  const stepEl = h("p", { class: "scan-step", text: rapida ? "Preparando la búsqueda…" : PASOS[0] });
   const tEl = h("p", { class: "scan-t num", text: ejemplo ? "Ejemplo guardado" : "0 s" });
   box.replaceChildren(h("div", { class: "scan-card" },
     h("div", { class: "scan-img" }, cover ? h("img", { src: cover.url, alt: "" }) : null, h("span", { class: "grid" }), h("span", { class: "scanline" })),
     stepEl, tEl,
     ejemplo ? null : h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => ctl && ctl.abort() }, "Detener")));
   const t0 = Date.now(); let i = 0; scanFase = false;
-  scanTimer = setInterval(() => { i++; if (!scanFase) stepEl.textContent = PASOS[Math.min(i, PASOS.length - 1)]; if (!ejemplo) tEl.textContent = Math.round((Date.now() - t0) / 1000) + " s"; }, ejemplo ? 300 : 1600);
+  scanTimer = setInterval(() => { i++; if (!rapida && !scanFase) stepEl.textContent = PASOS[Math.min(i, PASOS.length - 1)]; if (!ejemplo) tEl.textContent = Math.round((Date.now() - t0) / 1000) + " s"; }, ejemplo ? 300 : 1600);
   if (matchMedia("(max-width:979px)").matches) box.scrollIntoView({ behavior: RM.matches ? "auto" : "smooth", block: "center" });
 }
-async function cotizar() {
+async function cotizar(fotosRapidas) {
   if (busy) return;
+  const rapida = Array.isArray(fotosRapidas);
+  if (window.CQ?.me && !rapida && !window.CQ.me.admin && !["emp", "neg"].includes(window.CQ.me.plan)) { cotRapida(); return; }
   $("#toast").classList.remove("on");
   if (!S.fotos.length && !S.notas.trim()) { toast("Saca una foto o escribe qué producto es."); return; }
   if (sinCupo()) return;
@@ -2269,16 +2277,21 @@ async function cotizar() {
     else toast("La IA no está conectada aquí. Prueba un producto del combo o abre esto en la app de Claude.", 4200);
     return;
   }
-  busy = true; ctl = new AbortController(); haptic(); showScan(true, false);
+  busy = true; ctl = new AbortController(); haptic(); showScan(true, false, rapida);
   try {
     const imgs = [];
-    if (IMG_MAX) for (const f of S.fotos.slice(0, IMG_MAX)) { const b = await getBlob(f); if (b) imgs.push(await achicar(b)); }
+    if (!rapida && IMG_MAX) for (const f of S.fotos.slice(0, IMG_MAX)) { const b = await getBlob(f); if (b) imgs.push(await achicar(b)); }
     const opts = { signal: ctl.signal, modelTier: perfil.precision === "alta" ? "default" : "quick", onAvance: avanceScan };
+    opts.modalidad = rapida ? "rapida" : "profunda";
+    if (rapida) {
+      if (window.CQ) opts.fotosRapidas = fotosRapidas;
+      else opts.images = await Promise.all(fotosRapidas.map(async (url) => (await fetch(url)).blob()));
+    }
     if (imgs.length) opts.images = imgs;
     let data;
-    try { data = await pedirJSON(promptIA(imgs.length), opts); }
+    try { data = await pedirJSON(promptIA(rapida ? fotosRapidas.length : imgs.length), opts); }
     catch (e1) {
-      if (!(e1 && e1.code === "images_unavailable" && S.notas.trim())) throw e1;
+      if (rapida || !(e1 && e1.code === "images_unavailable" && S.notas.trim())) throw e1;
       IMG_MAX = 0; renderFotos(); delete opts.images;
       data = await pedirJSON(promptIA(0), opts);
     }
@@ -2304,15 +2317,15 @@ let cotSig = null; // número de cotización y mejora que trae la próxima respu
 function faltaDato(ult) {
   let r = {}; try { r = JSON.parse(ult.text || "{}"); } catch (e) {}
   S.res = null; S.cot = ult.id ? { id: ult.id, mejora: ult.mejora || null } : null;
-  S.falta = { producto: String(r.producto || "").slice(0, 80), marca: String(r.marca || "").slice(0, 60), cobrada: !!ult.cobrada };
+  S.falta = { producto: String(r.producto || "").slice(0, 80), marca: String(r.marca || "").slice(0, 60), cobrada: !!ult.cobrada, aviso: CQCaptura.aviso(ult) };
   renderRes();
 }
 function faltaBlk() {
   const f = S.falta, quien = [f.producto && f.producto !== "Producto" ? f.producto : "", f.marca].filter(Boolean).join(" · ");
   return h("div", { class: "falta" },
-    h("h3", { text: "Falta un dato para darte el precio" }),
-    h("p", { text: (quien ? `Identifiqué: ${quien}. ` : "") + "Todavía no tengo precios confiables de este producto, así que no te doy un número inventado." }),
-    h("p", { class: "hint", text: f.cobrada ? "Se contó como una de tus cotizaciones gratis de la semana. Completarla con la etiqueta no cuenta otra." : "No se te descontó esta cotización." }),
+    h("h3", { text: f.aviso ? "Repite las fotos del producto" : "Falta un dato para darte el precio" }),
+    h("p", { text: f.aviso || (quien ? `Identifiqué: ${quien}. ` : "") + "Todavía no tengo precios confiables de este producto, así que no te doy un número inventado." }),
+    f.aviso ? null : h("p", { class: "hint", text: "No se te descontó esta cotización." }),
     mejoraBlk(true),
     h("div", { class: "acts" }, h("button", { class: "btn btn-ghost wide", type: "button", onclick: () => { limpiarCot(); renderFotos(); renderRes(); } }, "Empezar de nuevo")));
 }
@@ -2339,7 +2352,7 @@ async function mejorarCot(archivo, nota) {
   busy = true; ctl = new AbortController(); haptic(); showScan(true, false);
   const step = document.querySelector("#resBox .scan-step"); if (step) { step.textContent = archivo ? "Leyendo la etiqueta…" : "Buscando ese modelo…"; scanFase = true; }
   try {
-    const opts = { signal: ctl.signal, onAvance: avanceScan, refina: S.cot.id, params: { estado: S.estado, detalles: S.detalles, notas: nota || "", ciudad: conf.ciudad, tc: conf.tc } };
+    const opts = { signal: ctl.signal, onAvance: avanceScan, modalidad: "refinamiento", refina: S.cot.id, params: { estado: S.estado, detalles: S.detalles, notas: nota || "", ciudad: conf.ciudad, tc: conf.tc } };
     if (archivo) opts.images = [await achicar(archivo)];
     const data = await pedirJSON("", opts);
     const ult = (window.CQ && window.CQ.ultima) || {};
@@ -2404,17 +2417,23 @@ function renderRes(fresh) {
     return;
   }
   const r = S.res, c = calc(st(), r);
+  const identidad = r.autenticidad === "generico" ? "Producto genérico" : r.autenticidad === "original" ? "Probablemente original" : r.autenticidad === "dudoso" ? "Autenticidad sin confirmar. Verifica la marca y el modelo antes de decidir una compra." : "";
+  const identidadBlk = () => identidad ? h("p", { class: "note", text: identidad }) : null;
+  const fuentesBlk = () => r.referencias?.length ? h("details", { class: "blk" },
+    h("summary", { text: "Fuentes y fecha de consulta" }),
+    r.consultado ? h("p", { text: new Date(r.consultado).toLocaleString("es-BO") }) : null,
+    h("ul", {}, r.referencias.map((f) => h("li", {}, h("a", { href: f.url, target: "_blank", rel: "noopener noreferrer nofollow", text: f.tienda || f.url }), f.precio ? ` · ${f.moneda} ${f.precio}` : "")))) : null;
   mini.hidden = false; mini.lastElementChild.textContent = bs(c.final);
   if (soloCot()) {
-    box.replaceChildren(...[resTop(r), S.stale ? h("div", { class: "note warn", style: "margin-top:12px", text: "Cambiaste las fotos. Vuelve a tocar «Preguntar a Cuantito» para actualizar." }) : null,
-      mejoraBlk(), rangosBlk(r), comparativa(r, c), r.alerta ? h("div", { class: "blk note warn", text: r.alerta }) : null,
+    box.replaceChildren(...[resTop(r), identidadBlk(), S.stale ? h("div", { class: "note warn", style: "margin-top:12px", text: "Cambiaste las fotos. Vuelve a tocar «Preguntar a Cuantito» para actualizar." }) : null,
+      mejoraBlk(), r.autenticidad === "dudoso" ? null : rangosBlk(r), comparativa(r, c), fuentesBlk(), r.alerta ? h("div", { class: "blk note warn", text: r.alerta }) : null,
       h("div", { class: "acts" }, h("button", { class: "btn btn-primary wide", type: "button", onclick: nuevaCotizacion }, icon("cam"), "Cotizar otro producto")),
       h("p", { class: "hint", style: "margin-top:10px", text: "¿Quieres guardar, hacer fichas y vender? Eso viene en el plan Emprendedor (Ajustes › Cambiar plan)." })].filter(Boolean));
     if (fresh) swing($("#resTag"));
     return;
   }
-  box.replaceChildren(...[resTop(r), S.stale ? h("div", { class: "note warn", style: "margin-top:12px", text: "Cambiaste las fotos. Vuelve a tocar «Preguntar a Cuantito» para actualizar." }) : null,
-    mejoraBlk(), comparativa(r, c), zonaPrecio(c), ganancia(c), r.alerta ? h("div", { class: "blk note warn", text: r.alerta }) : null,
+  box.replaceChildren(...[resTop(r), identidadBlk(), S.stale ? h("div", { class: "note warn", style: "margin-top:12px", text: "Cambiaste las fotos. Vuelve a tocar «Preguntar a Cuantito» para actualizar." }) : null,
+    mejoraBlk(), comparativa(r, c), fuentesBlk(), zonaPrecio(c), ganancia(c), r.alerta ? h("div", { class: "blk note warn", text: r.alerta }) : null,
     piezasBlk(r), coloresBlk(r), acciones(), accTextos(c), accCalculo(r, c)].filter(Boolean));
   if (fresh) swing($("#resTag"));
 }
@@ -3580,7 +3599,6 @@ const planAct = () => { const b = PLAN_DEF[cuenta ? cuenta.plan : "neg"]; return
 const soloCot = () => !!cuenta && cuenta.plan === "cot";
 const diasPrueba = () => cuenta && cuenta.plan === "prueba" ? Math.max(0, 3 - Math.floor((Date.now() - cuenta.desde) / 864e5)) : null;
 /* ---------- botón «+» al centro de la barra: cotización rápida o profunda ---------- */
-let rapidaDesde = 0;
 function ponerMas() {
   let b = document.getElementById("navMas");
   if (!b) b = h("button", { id: "navMas", class: "nav-plus", type: "button", "aria-label": "Cotizar: rápida o profunda", onclick: () => { haptic(); abrirMas(); } }, h("b", {}, icon("plus")));
@@ -3603,7 +3621,7 @@ function marcarNav() {
 function abrirMas() {
   abrirModal("¿Cómo quieres cotizar?", [
     h("button", { class: "plus-op main", type: "button", onclick: () => { cerrarModal(); cotRapida(); } },
-      h("b", {}, icon("bolt"), "Cotización rápida"), h("span", { text: "Solo sacas la foto y te digo cuánto vale. Si se ve la etiqueta o el modelo, sale más preciso." })),
+      h("b", {}, icon("bolt"), "Cotización rápida"), h("span", { text: "Fotografía el frente y la etiqueta para buscar el precio." })),
     h("button", { class: "plus-op", type: "button", onclick: () => { cerrarModal(); cotProfunda(); } },
       h("b", {}, icon("tag"), "Cotización profunda"), h("span", { text: "Con caja, estado, detalles, colores y cuánto te piden. Para vender o comparar." }))]);
 }
@@ -3613,15 +3631,25 @@ function limpiarCot() {
   const n = $("#inNotas"); if (n) n.value = "";
 }
 function cotRapida() {
-  if (sinCupo()) return;
-  limpiarCot();
-  if (!perfil.done) { perfil.done = true; savePerfil(); } // la rápida no hace preguntas: usa venta segura y cliente final
-  rapidaDesde = Date.now();
-  if (cur !== "cotizar") location.hash = "cotizar"; else renderCotizar();
-  $("#inCam").click();
+  if (busy || sinCupo()) return;
+  const raiz = h("div");
+  const origen = document.activeElement;
+  const guia = CQCaptura.crear(raiz, {
+    cancelar: cerrarModal,
+    haptic,
+    buscar(fotos) {
+      if (busy || sinCupo()) return;
+      cerrarModal();
+      limpiarCot();
+      if (!perfil.done) { perfil.done = true; savePerfil(); }
+      S.fotos = fotos.map((url) => ({ id: uid(), url, own: false }));
+      if (cur !== "cotizar") location.hash = "cotizar"; else renderCotizar();
+      cotizar(fotos);
+    },
+  });
+  abrirModal("Cotización rápida", [raiz], () => { guia.limpiar(); origen?.focus(); });
 }
-function cotProfunda() { limpiarCot(); rapidaDesde = 0; if (cur !== "cotizar") location.hash = "cotizar"; else renderCotizar(); window.scrollTo(0, 0); }
-function seguirRapida() { if (rapidaDesde && Date.now() - rapidaDesde < 180000 && S.fotos.length) { rapidaDesde = 0; setTimeout(cotizar, 80); } }
+function cotProfunda() { limpiarCot(); if (cur !== "cotizar") location.hash = "cotizar"; else renderCotizar(); window.scrollTo(0, 0); }
 window.cqRapida = cotRapida;
 
 /* ---------- cotización que llega desde el cotizador rápido (/app) para guardarla en el inventario ---------- */
