@@ -152,9 +152,11 @@
   $("#inCam").addEventListener("change", (e) => { agregarFotos(e.target.files); e.target.value = ""; });
   $("#inGal").addEventListener("change", (e) => { agregarFotos(e.target.files); e.target.value = ""; });
 
-  // El avance se muestra por tiempo (no son pasos confirmados por el servidor), por eso los textos son generales.
+  // Mientras el servidor no dice en qué paso va, el avance se muestra por tiempo (textos generales).
   const PASOS = ["Revisando la foto…", "Buscando precios…", "Comparando…", "Verificando las fuentes…", "Buscando más fuentes para confirmar…"];
-  let ctl = null, timer = null, cancelado = false, ocupado = false, ultimo = null;
+  // Pasos reales que informa el servidor (motor 1.2)
+  const FASES = { identificando: "Leyendo marca y modelo…", buscando: "Buscando precios en origen, Bolivia y parecidos…", verificando: "Revisando y comparando las fuentes…", ampliando: "Buscando más fuentes para confirmar…" };
+  let ctl = null, timer = null, cancelado = false, ocupado = false, ultimo = null, conFase = false, avanceId = null;
   $("#btnCancel").addEventListener("click", cancelar);
   $("#btnCot").addEventListener("click", () => { if (!ocupado) cotizar(); });
   const nuevoId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12));
@@ -165,10 +167,37 @@
   function ocupar(si) { ocupado = si; $("#btnCot").disabled = si; }
   function verProgreso() {
     $("#formCot").hidden = true; $("#res").hidden = true; $("#prog").hidden = false; $("#histBox").hidden = true;
-    const t0 = Date.now(); let i = 0; $("#progT").textContent = PASOS[0]; $("#progS").textContent = "0 s";
-    clearInterval(timer); timer = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); $("#progS").textContent = s + " s"; if (s % 6 === 0) $("#progT").textContent = PASOS[Math.min(++i, PASOS.length - 1)]; }, 1000);
+    const t0 = Date.now(); let i = 0; $("#progT").textContent = PASOS[0]; $("#progS").textContent = "0 s"; conFase = false;
+    const pre = $("#progPre"); if (pre) pre.remove();
+    clearInterval(timer); timer = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); $("#progS").textContent = s + " s"; if (s % 6 === 0 && !conFase) $("#progT").textContent = PASOS[Math.min(++i, PASOS.length - 1)]; }, 1000);
   }
-  function ocultarProgreso() { clearInterval(timer); $("#prog").hidden = true; $("#formCot").hidden = false; $("#histBox").hidden = !LS.get("hist", []).length; }
+  function ocultarProgreso() { clearInterval(timer); avanceId = null; const pre = $("#progPre"); if (pre) pre.remove(); $("#prog").hidden = true; $("#formCot").hidden = false; $("#histBox").hidden = !LS.get("hist", []).length; }
+  // Mientras investiga: paso real y resultado preliminar. El preliminar sale solo con precio exacto del mismo modelo
+  // y NO dice si comprar o no (eso espera al resultado final, que reemplaza a este solo).
+  async function seguirAvance(id, extra) {
+    avanceId = id;
+    await espera(2500);
+    while (avanceId === id) {
+      let e = null; try { e = await api("/cotizar/estado?id=" + encodeURIComponent(id)); } catch (er) {}
+      if (avanceId !== id) return;
+      if (e && e.estado === "procesando") pintarAvance(e, extra);
+      await espera(2500);
+    }
+  }
+  function pintarAvance(e, extra) {
+    if (e.fase && FASES[e.fase]) { conFase = true; $("#progT").textContent = FASES[e.fase]; }
+    const p = e.prelim; if (!p || !(p.min > 0)) return;
+    const quien = [p.producto, p.marca].filter(Boolean).join(" ");
+    const caja = h("div", { class: "pre", id: "progPre", role: "status" },
+      h("small", { text: `Resultado preliminar · ${p.s || "…"} s` + (quien ? " · " + quien : "") }),
+      h("b", { text: p.min === p.max ? bs(p.min) : `${bs(p.min)} – ${fmt(p.max)}` }),
+      h("p", { class: "mut small", text: p.base === "local" ? "Nuevo en Bolivia, con precios del mismo modelo en Bolivia." : p.base === "revision" ? "Nuevo en Bolivia, ya revisado." : "Nuevo en Bolivia, según su precio de origen + traerlo." }),
+      extra && extra.piden ? h("p", { class: "small", text: `Te piden ${bs(extra.piden)}` }) : null,
+      h("span", { class: "pre-st", text: e.fase === "ampliando" ? "Confirmando con más fuentes…" : "Verificando precios locales…" }),
+      h("span", { class: "pre-bar", "aria-hidden": "true" }, h("i", {})),
+      h("p", { class: "mut small", text: "Todavía no te digo si comprar o no: espera el resultado final." }));
+    const viejo = $("#progPre"); if (viejo) viejo.replaceWith(caja); else $("#progS").after(caja);
+  }
   // Pregunta al servidor cómo quedó una cotización (sin cobrarla de nuevo).
   async function recuperar(id, veces = 8) {
     for (let i = 0; i < veces; i++) {
@@ -202,7 +231,7 @@
     ultimo = { id: reqId, firma };
     const extra = { fotos: S.fotos.slice(), estado: S.estado, det: [...S.det], piden: Number($("#inPiden").value.replace(",", ".")) || 0 };
     pendiente.set({ id: reqId, t: Date.now(), estado: extra.estado, det: extra.det, piden: extra.piden });
-    ocupar(true); ctl = new AbortController(); cancelado = false; verProgreso();
+    ocupar(true); ctl = new AbortController(); cancelado = false; verProgreso(); seguirAvance(reqId, extra);
     try {
       const d = await api("/cotizar", { method: "POST", signal: ctl.signal, body: JSON.stringify({ request_id: reqId, ...cuerpo }) });
       ultimo = null; ocultarProgreso(); await listo(d, extra);
@@ -290,14 +319,14 @@
   const mkUrl = (q) => { const c = MK_CIUDAD[(LS.get("ajustes", {}).ciudad) || "La Paz"]; return `https://www.facebook.com/marketplace/${c ? c + "/" : ""}search?query=${encodeURIComponent(q)}`; };
   function mostrarRes(it) {
     const r = it.r, v = valorar(it), est = (ESTADOS.find((e) => e[0] === it.estado) || ESTADOS[0])[1];
-    const nv = NIVEL[r.nivel] || NIVEL.baja, ver = veredicto(it.piden, v);
+    const nv = NIVEL[r.nivel] || NIVEL.baja, ver = r.nivel === "baja" && it.piden ? ["info", "Con esta información no alcanza para decirte si comprar o no. El valor es solo orientativo: compara con avisos de Marketplace antes de decidir."] : veredicto(it.piden, v);
     const og = r.origen || {};
     const fila = (a, b) => h("div", {}, h("span", { text: a }), h("b", { text: b }));
     const rng = (x) => x && (num(x.min) || num(x.max)) ? (num(x.min) && num(x.max) && Math.round(x.min) !== Math.round(x.max) ? `${bs(x.min)} – ${fmt(x.max)}` : bs(num(x.min) || num(x.max))) : null;
     const fuentes = Array.isArray(r.fuentes) ? r.fuentes : [];
     const cuando = r.consultado ? new Date(r.consultado).toLocaleString("es-BO", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
     const resumen = `${r.producto}${r.modelo ? " " + r.modelo : ""} (${est}): valor estimado ${bs(v.valor)}, venta rápida ${bs(v.rapida)}, rango alto ${bs(v.alto)}. Cotizado con Cuantito.`;
-    const ETQ = { ganga: "BARATO", justo: "EN SU PRECIO", caro: "CARO", ojo: "DEMASIADO BARATO" };
+    const ETQ = { ganga: "BARATO", justo: "EN SU PRECIO", caro: "CARO", ojo: "DEMASIADO BARATO", info: "FALTA INFORMACIÓN" };
     const benef = (Array.isArray(r.beneficios) ? r.beneficios : []).map((x) => String(x).slice(0, 30)).filter(Boolean).slice(0, 6);
     const masInfo = h("details", { class: "mas" }, h("summary", {}, "Más información"),
       h("div", { class: "cmp" },
@@ -362,14 +391,14 @@
     const paso = (t) => { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); el.textContent = bs(Math.round(fin * e)); if (k < 1) requestAnimationFrame(paso); else { el.textContent = bs(fin); el.classList.add("golpe"); } };
     requestAnimationFrame(paso);
   }
-  const ETQH = { ganga: "Barato", justo: "En su precio", caro: "Caro", ojo: "Demasiado barato" };
+  const ETQH = { ganga: "Barato", justo: "En su precio", caro: "Caro", ojo: "Demasiado barato", info: "Falta información" };
   // Historial de lo buscado: se puede ver y volver a abrir. Descargar o pasar a inventario es de los planes de negocio.
   function pintarHist() {
     const hist = LS.get("hist", []);
     $("#histBox").hidden = !hist.length || !$("#res").hidden;
     const negocio = ["emp", "neg"].includes(ME && ME.plan) || (ME && ME.admin);
     $("#histN").textContent = hist.length ? `${hist.length} producto${hist.length === 1 ? "" : "s"}` : "";
-    $("#hist").replaceChildren(...hist.map((it, i) => { const v = valorar(it), ver = veredicto(it.piden, v);
+    $("#hist").replaceChildren(...hist.map((it, i) => { const v = valorar(it), ver = it.r && it.r.nivel === "baja" && it.piden ? ["info"] : veredicto(it.piden, v);
       return h("li", { style: `--i:${Math.min(i, 12)}` }, h("button", { type: "button", onclick: () => mostrarRes(it) },
         it.thumb ? h("img", { src: it.thumb, alt: "" }) : h("span", { class: "sinimg", "aria-hidden": "true" }, "?"),
         h("span", { class: "grow" }, h("b", { text: it.r.producto || "Producto" }), h("span", { class: "mut small", text: new Date(it.t).toLocaleDateString("es-BO", { day: "numeric", month: "short" }) + (it.piden ? ` · te pedían ${bs(it.piden)}` : "") })),

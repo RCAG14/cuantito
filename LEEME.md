@@ -30,7 +30,7 @@ Cada cambio que se guarda en GitHub se publica solo con `.github/workflows/publi
 anti-robots y aprobación manual activados), y corre:
 - `tests/api.test.mjs`: seguridad, pagos, cupos, presupuesto, catálogo, idempotencia.
 - `tests/reauditoria.test.mjs`: inventario atómico, cotización con cortes y cancelación, presupuesto, pagos y reversión, contraseña, 2 pasos, anti-robots, piloto.
-- `tests/navegador.cjs`, `tests/navegador-r2.cjs` y `tests/navegador-mas.cjs`: flujos en el navegador (cliente en celular, panel del dueño, cambio de cuenta, recargar a la mitad, registro desde /app y /negocio, botón «+» con cotización rápida y profunda, pasar del cotizador rápido al inventario, menú ☰ y barra del plan). `SOLO_NAV=tests/archivo.cjs` corre solo uno. Con `CAPTURAS=carpeta` guarda capturas.
+- `tests/navegador.cjs`, `tests/navegador-r2.cjs`, `tests/navegador-mas.cjs` y `tests/navegador-motor.cjs`: flujos en el navegador (cliente en celular, panel del dueño, cambio de cuenta, recargar a la mitad, registro desde /app y /negocio, botón «+» con cotización rápida y profunda, pasar del cotizador rápido al inventario, menú ☰ y barra del plan, resultado preliminar del motor 1.2). `SOLO_NAV=tests/archivo.cjs` corre solo uno. Con `CAPTURAS=carpeta` guarda capturas.
 - `bash tests/ensayo-migracion.sh`: la versión publicada crea datos (con repetidos), la nueva se detiene sin borrar nada, el dueño resuelve, migra, y se vuelve atrás.
 En GitHub corren solas en cada PR y antes de publicar: si una falla, no se publica.
 
@@ -76,6 +76,18 @@ del modelo o precios contradictorios (más del doble), esa cotización amplía s
 Sin ninguna fuente verificable no se da precio (sale «no cotizable» y no se descuenta). En el panel, la versión dice «ampliada». Cada tanto, copia el gasto
 total que dice console.anthropic.com en «Igualar con la consola». Los gratis tienen su propio cupo (60 % del día); los pagados
 tienen prioridad, pero si se acaba el tope del día o el saldo, también se pausan hasta el día siguiente o hasta que recargues.
+
+## Motor de cotización (1.2)
+1. Identifica marca, modelo y variante (rápido, sin internet). Si ese modelo ya se investigó en los últimos 7 días (misma ciudad y dólar), sale del catálogo en segundos.
+2. Si no, lanza **tres búsquedas a la vez**: precio de origen (2 búsquedas), mismo modelo en Bolivia (2) y parecidos en Bolivia (1).
+   Apenas hay un precio del **mismo modelo** con fuente, la app muestra un **resultado preliminar** (rango, sin decir si comprar o no).
+3. Una revisión final corta (sin internet) junta todo y decide; el resultado final reemplaza solo al preliminar.
+4. Solo si faltan fuentes o se contradicen: segunda vuelta dirigida (también en paralelo), dentro del presupuesto escalonado.
+- La investigación sigue en el servidor aunque el celular cambie de pantalla o se desconecte; al volver, el resultado se recupera. Cuenta como una sola cotización.
+- Con confianza «baja», la app no dice BARATO/CARO: avisa que falta información.
+- Cada cotización guarda cuánto tardó cada paso y cuánto costó; el panel compara motor 1.1 vs 1.2 con datos reales y tiene «Comparar motores» (cotiza un producto con los dos a la vez).
+- Volver al motor anterior sin tocar código: variable `MOTOR=1.1` en Cloudflare.
+- `bash tests/banco-motores.sh` compara la forma de los dos motores con la IA simulada y tiempos simulados (no mide precisión real).
 
 ## Base de datos
 Los cambios de la base son migraciones numeradas en `functions/api/[[path]].js` (`MIGRACIONES`): solo agregan columnas, tablas e índices, nunca borran.

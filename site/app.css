@@ -79,6 +79,13 @@ input,select{width:100%;min-height:48px;padding:10px 12px;border:1px solid var(-
 .piden.justo{border-color:var(--g)}.piden.justo .etq{background:var(--g)}
 .piden.caro{border-color:var(--bad)}.piden.caro .etq{background:var(--bad)}
 .piden.ojo{border-color:var(--warn)}.piden.ojo .etq{background:var(--warn)}
+.piden.info{border-color:var(--line)}.piden.info .etq{background:var(--mut)}.verd.info{background:var(--soft);color:var(--ink)}
+.pre{width:100%;max-width:360px;margin:4px auto 8px;display:grid;gap:4px;text-align:left;border:1px solid var(--line);border-radius:16px;padding:12px 14px;background:var(--bg)}
+.pre small{color:var(--mut);font-weight:800}.pre b{font-size:28px;font-weight:900;line-height:1.1}.pre p{margin:0}
+.pre-st{color:var(--warn);font-weight:800;font-size:14px}.pre-bar{height:6px;border-radius:99px;background:var(--line);overflow:hidden}
+.pre-bar i{display:block;height:100%;width:40%;background:var(--warn);border-radius:99px;animation:preBar 1.6s ease-in-out infinite alternate}
+@keyframes preBar{from{transform:translateX(-30%)}to{transform:translateX(160%)}}
+@media (prefers-reduced-motion: reduce){.pre-bar i{animation:none}}
 @keyframes etq{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
 .benef small{display:block;font-weight:900;letter-spacing:.05em;color:var(--mut);font-size:12px;margin-bottom:8px}
 .tags{display:flex;flex-wrap:wrap;gap:8px}
@@ -119,7 +126,7 @@ input,select{width:100%;min-height:48px;padding:10px 12px;border:1px solid var(-
 .sinimg{display:grid;place-items:center;background:var(--soft);color:var(--g);font-weight:900;font-size:22px;flex:none}
 .hv{display:grid;justify-items:end;gap:4px;flex:none}
 .hchip{font-size:11px;font-weight:900;padding:2px 8px;border-radius:99px;color:#fff;background:var(--g)}
-.hchip.ganga{background:var(--ok)}.hchip.caro{background:var(--bad)}.hchip.ojo{background:var(--warn)}
+.hchip.ganga{background:var(--ok)}.hchip.caro{background:var(--bad)}.hchip.ojo{background:var(--warn)}.hchip.info{background:var(--mut)}
 #histMas{margin-top:12px}#histMas>.btn{width:100%}
 .lock{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;align-items:center;padding:14px;border-radius:16px;border:1px dashed var(--g);background:var(--soft)}
 .lock b{display:block}

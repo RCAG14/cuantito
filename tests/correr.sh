@@ -32,5 +32,6 @@ if [ "${SIN_NAVEGADOR:-}" != "1" ]; then
     [ -n "${SOLO_NAV:-}" ] || node tests/navegador.cjs
     node tests/navegador-r2.cjs
     node tests/navegador-mas.cjs
+    node tests/navegador-motor.cjs
   fi
 fi
