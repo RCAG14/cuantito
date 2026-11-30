@@ -81,7 +81,10 @@ const foto = async (p, n) => { if (SALIDA) await p.screenshot({ path: path.join(
   ok(!abrioCamara && p.url().endsWith("#cotizar") && await p.isVisible("#btnCotizar"), "Cotización profunda abre el formulario completo, sin cámara automática");
 
   /* ---------- del cotizador rápido (/app) al inventario ---------- */
-  await p.goto(A + "/app"); await p.waitForSelector("#vCot:not([hidden])");
+  // un plan de negocio que entra a /app va directo a /negocio#inventario; el cotizador sencillo se abre con ?sencillo
+  await p.goto(A + "/app"); await p.waitForURL(/\/negocio#inventario/, { timeout: 15000 }).catch(() => {});
+  ok(/\/negocio#inventario$/.test(p.url()), "Al ingresar con un plan de negocio, entra a /negocio#inventario (" + p.url() + ")");
+  await p.goto(A + "/app?sencillo"); await p.waitForSelector("#vCot:not([hidden])");
   await p.setInputFiles("#inGal", FOTO); await p.waitForSelector("#fotos img");
   await p.click("#btnCot"); await p.waitForSelector("#res .rc", { timeout: 25000 });
   const titulo = (await p.textContent("#res .rc h2, #res .rc h3").catch(() => "")) || "";

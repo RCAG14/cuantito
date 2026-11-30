@@ -407,7 +407,7 @@
       it("Cotizar con foto (rápida)", () => { cerrarInicio(); if (window.cqRapida) window.cqRapida(); else irA("cotizar"); }),
       ...secciones().map(([k, t]) => it(t, () => irA(k))),
       it("Historial de cotizaciones", () => { cerrarInicio(); if (window.cqHistorial) window.cqHistorial(); else irA("cotizar"); }),
-      it("Cotizador sencillo (/app)", () => { location.href = "/app"; }), el("hr"),
+      it("Cotizador sencillo (/app)", () => { location.href = "/app?sencillo"; }), el("hr"),
       it(me.plan === "gratis" ? "Elegir plan y pagar" : "Cambiar de plan", () => { cerrarInicio(); abrirPlanes(); }),
       it("Mi cuenta", () => { cerrarInicio(); abrirCuenta(); }),
       ...(me.admin ? [it("Panel del dueño", () => { location.href = "/admin"; })] : []));
