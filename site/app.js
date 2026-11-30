@@ -51,6 +51,9 @@
     try { const ant = localStorage.getItem("cq.uid"); if (ant && ant !== ME.cuenta && ant !== ME.wa) borrarNegocioLocal(); } catch (e) {}
     const volver = new URLSearchParams(location.search).get("volver");
     if (volver === "negocio" && sessionStorage.getItem("cq.volver")) { sessionStorage.removeItem("cq.volver"); location.href = "/negocio"; return; }
+    // Los planes de negocio (Emprendedor, Negocio + Live) y el dueño trabajan en /negocio (inventario y barra de abajo).
+    // /app queda para los planes personales. Con ?sencillo se puede abrir igual desde el menú.
+    if ((["emp", "neg"].includes(ME.plan) || ME.admin) && !/[?&]sencillo\b/.test(location.search)) { location.replace("/negocio#inventario"); return; }
     verCot();
     recuperarPendiente();
   }
