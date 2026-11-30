@@ -262,7 +262,10 @@
   @media(max-width:979px){.cq-bar{top:calc(10px + env(safe-area-inset-top));bottom:auto}.cq-bar.cq-fuera{transform:translate(-50%,-14px)}}
   .cq-menu{position:fixed;z-index:40;top:calc(12px + env(safe-area-inset-top));left:10px;width:44px;height:44px;border-radius:14px;border:1px solid rgba(127,127,127,.25);background:rgba(18,28,24,.72);color:#fff;display:grid;place-items:center;cursor:pointer;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
   body.cq-con-menu header.top{padding-left:62px}
-  body.cq-en-home .cq-menu{display:none}`;
+  body.cq-en-home .cq-menu{display:none}
+  body.cq-en-home #nav{z-index:8550}
+  body.cq-en-home .cq-home-bot{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+  @media (min-width:980px){body.cq-en-home .cq-home{left:100px}body.cq-en-home .cq-home-bot{padding-bottom:calc(28px + env(safe-area-inset-bottom))}}`;
   const st = document.createElement("style"); st.textContent = css;
   document.addEventListener("DOMContentLoaded", () => document.head.append(st));
   const el = (t, a = {}, ...k) => { const e = document.createElement(t); for (const [n, v] of Object.entries(a)) { if (n.startsWith("on")) e.addEventListener(n.slice(2), v); else if (n === "text") e.textContent = v; else e.setAttribute(n, v); } k.flat().forEach((x) => x != null && e.append(x)); return e; };
@@ -463,6 +466,8 @@
         el("button", { class: "cq-gal", type: "button", onclick: () => foto("inGal") }, "o elegir de la galería")));
     document.body.append(home); document.body.classList.add("cq-en-home");
   }
+  // la barra de abajo (Inicio, Cotizar, Inventario, +, Live…) se ve también en la pantalla de inicio: al tocarla, la pantalla se cierra
+  document.addEventListener("click", (e) => { if (home && e.target.closest && e.target.closest("#nav")) cerrarInicio(); }, true);
 
   /* ---------- comentarios del live que manda la extensión ---------- */
   let desde = 0;
