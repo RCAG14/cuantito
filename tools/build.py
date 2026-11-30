@@ -67,8 +67,8 @@ i = html.index("</style>") + len("</style>")
 html = cab + html[:i] + "\n</head>\n<body>\n" + html[i:] + "\n</body>\n</html>\n"
 
 # 4) el motor nuevo: el servidor arma la pregunta; la app manda estado y detalles
-cambiar('const opts = { signal: ctl.signal, modelTier: perfil.precision === "alta" ? "default" : "quick" };',
-        'const opts = { signal: ctl.signal, modelTier: perfil.precision === "alta" ? "default" : "quick", params: { estado: S.estado, detalles: S.detalles, notas: S.notas, ciudad: conf.ciudad, tc: conf.tc } };')
+cambiar('const opts = { signal: ctl.signal, modelTier: perfil.precision === "alta" ? "default" : "quick", onAvance: avanceScan };',
+        'const opts = { signal: ctl.signal, modelTier: perfil.precision === "alta" ? "default" : "quick", onAvance: avanceScan, params: { estado: S.estado, detalles: S.detalles, notas: S.notas, ciudad: conf.ciudad, tc: conf.tc } };')
 # 5) sin actividad inventada (manual maestro: nada de testimonios ni feed falso)
 cambiar('function feedStart() { feedStop(); if (RM.matches) return;', 'function feedStart() { feedStop(); return;')
 

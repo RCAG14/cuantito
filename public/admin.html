@@ -193,6 +193,14 @@ async function reporte(dias = 14) {
   <div><span class="mut">Cuentas nuevas</span><b>${nuevas}</b></div><div><span class="mut">Cuentas por plan</span><b style="font-size:15px">${R.planes.map((p) => `${esc(p.plan)}: ${p.n}`).join(" · ")}</b></div></div>
   <p class="mut">Cotizaciones por día (verde = bien, rojo = falló)</p>
   <div class="bars">${R.porDia.map((d) => `<div title="${d.d}: ${d.n}"><i class="f" style="height:${(d.n - (d.ok || 0)) / max * 90}%"></i><i style="height:${(d.ok || 0) / max * 90}%"></i>${d.d.slice(8)}</div>`).join("") || '<span class="mut">Sin datos todavía.</span>'}</div>
+  <h2>Motor: velocidad, costo y calidad</h2>
+  <p class="mut">Datos reales de las cotizaciones de estos días. «1.er resultado» es cuando la app ya muestra un precio (preliminar o final). El motor 1.2 hace las búsquedas a la vez; el 1.1 es el anterior (queda de respaldo: con la variable MOTOR=1.1 en Cloudflare se vuelve a él).</p>
+  <div class="tbl"><table><tr><th>Motor</th><th>Cotizaciones</th><th>1.er resultado</th><th>Total</th><th>Identificar</th><th>Búsquedas</th><th>Revisión</th><th>Costo prom.</th><th>Costo máx.</th><th>Alta / media / baja</th><th>Fuentes prom.</th><th>Ampliadas</th></tr>
+  ${(R.motores || []).map((m) => `<tr><td><b>${esc(m.m)}</b></td><td>${m.n} (${m.ok || 0} bien)</td><td>${seg(m.pre || m.total)}</td><td>${seg(m.total || m.ms)}</td><td>${seg(m.id)}</td><td>${seg(m.busq)}</td><td>${seg(m.sint)}</td><td>US$ ${Number(m.usd || 0).toFixed(3)}</td><td>US$ ${Number(m.usdMax || 0).toFixed(3)}</td><td>${m.alta || 0} / ${m.media || 0} / ${m.baja || 0}</td><td>${m.fuentes ?? ""}</td><td>${m.ampl || 0}</td></tr>`).join("") || '<tr><td colspan="12" class="mut">Sin datos todavía.</td></tr>'}</table></div>
+  <div class="c" style="display:block"><b>Comparar motores con un producto</b>
+    <p class="mut" style="margin:4px 0 8px">Sube 1 foto clara del producto (o escribe marca y modelo). Se cotiza con el motor anterior (1.1) y con el nuevo (1.2) al mismo tiempo, para ver tiempo, costo y resultado lado a lado. Cada comparación usa 2 de tus cotizaciones y gasta de verdad del saldo de IA (unos US$ 0,10 a 0,40 en total).</p>
+    <div class="row"><input type="file" id="cmpFoto" accept="image/*"><input id="cmpNota" placeholder="Marca y modelo (opcional)" maxlength="120"><button onclick="compararMotores()">Comparar</button></div>
+    <div id="cmpRes" class="tbl" style="margin-top:8px"></div></div>
   <h2>Lo más buscado</h2>
   <div class="tbl"><table><tr><th>Producto</th><th>Veces</th></tr>${R.top.map((t) => `<tr><td>${esc(t.producto)}</td><td>${t.n}</td></tr>`).join("") || '<tr><td colspan="2" class="mut">Sin datos.</td></tr>'}</table></div>
   <h2>Por departamento</h2>
@@ -201,8 +209,43 @@ async function reporte(dias = 14) {
   <div class="tbl"><table><tr><th>Cliente</th><th>WhatsApp</th><th>Plan</th><th>Cotizaciones</th><th>Última</th></tr>${R.quienes.map((q) => `<tr><td>${esc(q.negocio)}</td><td>${esc(q.wa)}</td><td>${esc(q.plan)}</td><td>${q.n}</td><td>${fecha(q.ultima)}</td></tr>`).join("")}</table></div>
   <h2>Últimas búsquedas <button class="s" onclick="bajarBusquedas()">Descargar Excel</button></h2>
   <div class="tbl"><table><tr><th>Fecha</th><th>Cliente</th><th>Depto.</th><th>Producto o motivo de falla</th><th>Resultado</th><th>Fuentes</th><th>Tardó</th><th>Costo</th></tr>
-  ${R.ultimas.slice(0, 60).map((c) => `<tr><td>${fecha(c.ts)}</td><td>${esc(c.negocio || "")}</td><td>${esc(c.depto || "")}</td><td style="white-space:normal;min-width:220px">${esc(c.producto || "")}</td><td>${c.version === "reutilizado" ? '<span class="pill ok">reutilizada</span>' : c.ok ? '<span class="pill ok">bien</span>' : `<span class="pill pend">${esc(c.confianza === "no_cotizable" ? "no identificó" : "falló")}</span>`}${c.ok && c.confianza ? " " + esc(c.confianza) : ""}${/\+ampliada:si$/.test(c.version || "") ? ' <span class="pill">ampliada</span>' : ""}</td><td>${c.fuentes ?? ""}</td><td>${Math.round((c.ms || 0) / 1000)} s</td><td>US$ ${c.usd != null ? Number(c.usd).toFixed(3) : costo(c.tok_in, c.tok_out, c.busquedas).toFixed(3)}</td></tr>`).join("") || '<tr><td colspan="8" class="mut">Todavía no hay búsquedas.</td></tr>'}</table></div>
+  ${R.ultimas.slice(0, 60).map((c) => `<tr><td>${fecha(c.ts)}</td><td>${esc(c.negocio || "")}</td><td>${esc(c.depto || "")}</td><td style="white-space:normal;min-width:220px">${esc(c.producto || "")}</td><td>${c.version === "reutilizado" ? '<span class="pill ok">reutilizada</span>' : c.ok ? '<span class="pill ok">bien</span>' : `<span class="pill pend">${esc(c.confianza === "no_cotizable" ? "no identificó" : "falló")}</span>`}${c.ok && c.confianza ? " " + esc(c.confianza) : ""}${/\+ampliada:si$/.test(c.version || "") ? ' <span class="pill">ampliada</span>' : ""}</td><td>${c.fuentes ?? ""}</td><td>${(() => { let t = null; try { t = JSON.parse(c.tiempos || "null"); } catch (e) {} return t && t.pre ? seg(t.pre) + " → " + seg(t.total) : Math.round((c.ms || 0) / 1000) + " s"; })()}</td><td>US$ ${c.usd != null ? Number(c.usd).toFixed(3) : costo(c.tok_in, c.tok_out, c.busquedas).toFixed(3)}</td></tr>`).join("") || '<tr><td colspan="8" class="mut">Todavía no hay búsquedas.</td></tr>'}</table></div>
   <p class="mut">El costo es un cálculo aproximado con los precios públicos de la IA. El cobro real lo ves en console.anthropic.com → Gasto y uso.</p>`;
+}
+const seg = (ms) => ms ? (ms / 1000).toFixed(1) + " s" : "—";
+// Achica la foto en el navegador (como la app) antes de mandarla.
+function fotoChica(file) {
+  return new Promise((ok, mal) => { const u = URL.createObjectURL(file), im = new Image(); im.onload = () => { const k = Math.min(1, 1600 / Math.max(im.width, im.height)); const c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); ok(c.toDataURL("image/jpeg", 0.85)); }; im.onerror = () => mal(new Error("No pude leer esa foto.")); im.src = u; });
+}
+async function compararMotores() {
+  const box = $("#cmpRes"), f = $("#cmpFoto").files[0], nota = $("#cmpNota").value.trim();
+  if (!f && !nota) { box.innerHTML = '<p class="mut">Elige una foto o escribe marca y modelo.</p>'; return; }
+  const images = f ? [await fotoChica(f)] : [];
+  box.innerHTML = '<p class="mut">Cotizando con los dos motores… (puede tardar hasta un minuto)</p>';
+  const uno1 = async (motor) => {
+    const id = "cmp-" + motor.replace(".", "") + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), t = Date.now();
+    let pre = null; const vigila = setInterval(async () => { if (pre) return; try { const e = await api("/cotizar/estado?id=" + id); if (e.prelim) pre = { ms: Date.now() - t, ...e.prelim }; } catch (er) {} }, 1500);
+    try {
+      const d = await api("/cotizar", { method: "POST", body: JSON.stringify({ request_id: id, images, params: { notas: nota, motor, ciudad: "La Paz", tc: R.tc } }) });
+      return { motor, ms: Date.now() - t, pre, d, r: d.text ? JSON.parse(d.text) : null };
+    } catch (e) { return { motor, ms: Date.now() - t, pre, error: e.message }; } finally { clearInterval(vigila); }
+  };
+  const xs = await Promise.all([uno1("1.1"), uno1("1.2")]);
+  const rng = (x) => x && (x.min || x.max) ? `Bs ${x.min || x.max}${x.max && x.max !== x.min ? "–" + x.max : ""}` : "—";
+  const fila = (t, fn) => `<tr><th>${t}</th>${xs.map((x) => `<td style="white-space:normal">${x.error ? (t === "Motor" ? esc(x.motor) : t === "Resultado" ? '<span class="pill pend">' + esc(x.error) + "</span>" : "—") : fn(x)}</td>`).join("")}</tr>`;
+  box.innerHTML = `<table>${fila("Motor", (x) => "<b>" + esc(x.motor) + "</b>")}
+    ${fila("1.er precio en pantalla", (x) => x.pre ? seg(x.pre.ms) + " (preliminar " + esc(rng(x.pre)) + ")" : seg(x.ms))}
+    ${fila("Resultado final", (x) => seg(x.ms))}
+    ${fila("Pasos (identificar · búsquedas · revisión · 2.ª vuelta)", (x) => { const m = x.d.medida || {}; return [m.id, m.busq, m.sint, m.ampl].map(seg).join(" · "); })}
+    ${fila("Costo", (x) => "US$ " + Number((x.d.medida || {}).usd || 0).toFixed(3) + " · " + ((x.d.medida || {}).busquedas || 0) + " búsquedas" + ((x.d.medida || {}).reutilizado ? " (del catálogo)" : ""))}
+    ${fila("Producto", (x) => x.r ? esc([x.r.producto, x.r.marca, x.r.modelo].filter(Boolean).join(" · ")) : "—")}
+    ${fila("Confianza", (x) => x.r ? esc(x.r.nivel) + " (" + (x.r.confianza || 0) + ")" : "—")}
+    ${fila("Nuevo en Bolivia", (x) => x.r ? rng(x.r.precio_nuevo_bs) : "—")}
+    ${fila("Mismo modelo en avisos", (x) => x.r ? rng(x.r.marketplace_bs) : "—")}
+    ${fila("Parecidos", (x) => x.r ? rng(x.r.similares_bs) : "—")}
+    ${fila("Fuentes", (x) => x.r ? x.r.fuentes.map((y) => `<a href="${esc(y.url)}" target="_blank" rel="noopener noreferrer">${esc(y.tienda || "fuente")}</a> ${y.precio ? esc(y.moneda + " " + y.precio) : ""} <span class="mut">${esc(y.tipo)}${y.exacto ? "" : " · parecido"}</span>`).join("<br>") || "ninguna" : "—")}
+    ${fila("Segunda vuelta", (x) => esc((x.d.medida || {}).ampliada || "no"))}
+    ${fila("Aviso", (x) => x.r ? esc(x.r.alerta || "—") : "—")}</table>`;
 }
 function bajarBusquedas() { csv("cuantito-busquedas.csv", [["Fecha", "Cliente", "WhatsApp", "Departamento", "Producto o falla", "Resultado", "Confianza", "Fuentes", "Segundos", "Costo US$"], ...R.ultimas.map((c) => [new Date(c.ts).toLocaleString("es-BO"), c.negocio, c.wa, c.depto, c.producto, c.ok ? "bien" : "falló", c.confianza, c.fuentes, Math.round((c.ms || 0) / 1000), costo(c.tok_in, c.tok_out, c.busquedas).toFixed(4)])]); }
 cargar(); reporte();

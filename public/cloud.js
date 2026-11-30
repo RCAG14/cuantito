@@ -32,22 +32,49 @@
         const images = opts.images ? await Promise.all(opts.images.map(aData)) : [];
         // cada cotización lleva su número: si se corta la señal, se pregunta por ese mismo número y nunca se cobra dos veces
         const id = crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
-        try { return await api("/cotizar", { method: "POST", body: JSON.stringify({ request_id: id, images, params: opts.params || {} }), signal: opts.signal }); } // la pregunta la arma el servidor
+        // se anota en este aparato: si se recarga o se cierra la página, la cotización se recupera al volver (sigue en el servidor)
+        setItem.call(LS, "cq.pendCot", JSON.stringify({ id, t: Date.now() }));
+        // mientras investiga, se pregunta cómo va: paso en curso y resultado preliminar (si ya hay evidencia exacta)
+        let sigue = true;
+        const avance = async () => {
+          await new Promise((ok) => setTimeout(ok, 2500));
+          while (sigue) {
+            const st = await api("/cotizar/estado?id=" + encodeURIComponent(id)).catch(() => null);
+            if (sigue && st && st.estado === "procesando" && typeof opts.onAvance === "function") { try { opts.onAvance(st); } catch (e) {} }
+            await new Promise((ok) => setTimeout(ok, 2500));
+          }
+        };
+        avance();
+        try { const d = await api("/cotizar", { method: "POST", body: JSON.stringify({ request_id: id, images, params: opts.params || {} }), signal: opts.signal }); removeItem.call(LS, "cq.pendCot"); return d; } // la pregunta la arma el servidor
         catch (e) {
-          if (e.status && !(e.status === 409 && e.codigo === "procesando")) throw e;
-          for (let i = 0; i < 20; i++) { // se cortó: se espera el resultado de esa misma cotización
+          if (e.name === "AbortError") { sigue = false; api("/cotizar/cancelar", { method: "POST", body: JSON.stringify({ id }) }).catch(() => {}); removeItem.call(LS, "cq.pendCot"); throw e; }
+          if (e.status && !(e.status === 409 && e.codigo === "procesando")) { removeItem.call(LS, "cq.pendCot"); throw e; }
+          for (let i = 0; i < 40; i++) { // se cortó: se espera el resultado de esa misma cotización
             await new Promise((ok) => setTimeout(ok, 3000));
             const st = await api("/cotizar/estado?id=" + encodeURIComponent(id)).catch(() => null);
-            if (st && st.estado === "completada" && st.resultado) { if (st.resultado.error) throw new Error(st.resultado.error); return st.resultado; }
-            if (st && st.estado !== "procesando") throw new Error("No se pudo cotizar. No se te descontó nada.");
+            if (st && st.estado === "completada" && st.resultado) { removeItem.call(LS, "cq.pendCot"); if (st.resultado.error) throw new Error(st.resultado.error); return st.resultado; }
+            if (st && st.estado !== "procesando") { removeItem.call(LS, "cq.pendCot"); throw new Error("No se pudo cotizar. No se te descontó nada."); }
           }
           throw e;
-        }
+        } finally { sigue = false; }
       };
       fn.limits = async () => ({ images: { maxCount: 3 } }); // el servidor analiza como máximo 3 fotos
       return fn;
     },
   };
+
+  // Si se cerró o recargó la página mientras cotizaba, la investigación siguió en el servidor: aquí se recupera el resultado.
+  async function recuperarCot() {
+    let pd = null; try { pd = JSON.parse(LS.getItem("cq.pendCot")); } catch (e) {}
+    if (!pd || !pd.id) return;
+    if (Date.now() - pd.t > 30 * 6e4) { removeItem.call(LS, "cq.pendCot"); return; }
+    for (let i = 0; i < 40; i++) {
+      const st = await api("/cotizar/estado?id=" + encodeURIComponent(pd.id)).catch(() => null);
+      if (st && st.estado === "completada" && st.resultado && st.resultado.text) { removeItem.call(LS, "cq.pendCot"); if (typeof window.cqRecuperada === "function") window.cqRecuperada(st.resultado); return; }
+      if (!st || st.estado !== "procesando") { removeItem.call(LS, "cq.pendCot"); return; }
+      await new Promise((ok) => setTimeout(ok, 3000));
+    }
+  }
 
   /* ---------- guardar en el servidor ---------- */
   // Una sola subida a la vez (si hay cambios mientras sube, se vuelve a subir al terminar). Cada subida dice de qué cuenta son
@@ -171,6 +198,7 @@
     if (!document.querySelector(".cq-menu")) { document.body.append(el("button", { class: "cq-menu", type: "button", "aria-label": "Abrir menú", onclick: abrirMenu }, ico("menu"))); document.body.classList.add("cq-con-menu"); }
     if (LS.getItem("cq.aviso") === "conflicto") { removeItem.call(LS, "cq.aviso"); avisoConflicto(); }
     else if (!r.me.email) pedirCorreo();
+    recuperarCot();
     const h0 = location.hash.slice(1);
     if (!h0 || h0 === "cotizar" || h0 === "inicio" || LS.getItem("cq.home")) { removeItem.call(LS, "cq.home"); abrirInicio(); }
     if (!fallo && !st.v && guardaNube(r.me)) subir();

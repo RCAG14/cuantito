@@ -11,6 +11,8 @@
 //   CONTRA    -> la primera vuelta trae el mismo modelo a 40 y a 400 EUR: debe ampliarse para decidir
 //   NADA      -> precios sin ninguna fuente verificable: no se da precio (no_cotizable), ni en la segunda vuelta
 // La segunda vuelta (presupuesto escalonado) se reconoce porque la pregunta dice «segunda vuelta».
+// Motor 1.2: cada parte dice «PARTE: origen|bolivia|parecidos|sintesis» y la IA simulada responde solo esa parte.
+// Con MOCK_LATENCIA=1 imita tiempos de respuesta (modelo aproximado, NO medido): sirve para comparar la forma de los motores.
 // También imita la verificación de Turnstile (anti-robots):
 //   token «ok-signup» = válido · «otro-host» = resuelto en otro sitio · «otra-accion» = resuelto para otra acción · otro = inválido
 //   (sin palabra) -> cotización normal, nivel «alta» (el servidor debe bajarla si no hay fuente local)
@@ -31,6 +33,41 @@ const raro = {
   precio_nuevo_bs: { min: 900, max: 100, tipico: -5 }, similares_bs: { min: "abc", max: Infinity }, beneficios: Array(50).fill("Beneficio muy largo ".repeat(20)),
   fuentes: [{ url: "javascript:alert(1)", tienda: "x" }, { url: "https://lidl.de/x", tienda: "Lidl", precio: -3 }],
 };
+// Tiempos simulados (aprox.): fijo por llamada + foto + cada búsqueda web + más si el esfuerzo es «medium».
+function latencia(j, parteM, maxUses) {
+  const medio = j.output_config && j.output_config.effort === "medium";
+  const foto = JSON.stringify(j.messages || []).includes('"image"') ? 900 : 0;
+  if (!j.tools) return (parteM === "sintesis" ? 3500 : 2200) + foto + (medio ? 2500 : 0);
+  const busq = Math.min(maxUses, parteM ? 2 : 3);
+  return 2500 + foto + busq * 4500 + (medio ? 4000 : 0) + (parteM ? 0 : 3000); // la respuesta completa (motor 1.1) escribe mucho más
+}
+const RES = (urls) => ({ type: "web_search_tool_result", tool_use_id: "s1", content: urls.map((url) => ({ type: "web_search_result", url, title: "x" })) });
+function responderParte(r, parte, esc, segunda, maxUses) {
+  const n = normal, f = n.fuentes;
+  let txt, urls = [], busq = Math.min(maxUses, 2);
+  if (parte === "origen") {
+    urls = [f[0].url, f[1].url];
+    const fu = esc === "NADA" ? [] : esc === "POCAS" && !segunda ? [f[0]] : esc === "CONTRA" && !segunda ? [f[0], { ...f[1], precio: 400 }] : esc === "CONTRA" ? [f[1]] : [f[0], f[1]];
+    const base = { producto: n.producto, marca: n.marca, modelo: n.modelo, categoria: n.categoria, origen: n.origen, fuentes: fu, beneficios: n.beneficios, colores: [], piezas_esperadas: [], titulo: n.titulo, descripcion: n.descripcion, busqueda: n.busqueda, contradictorio: esc === "CONTRA" && !segunda, nota: "" };
+    txt = esc === "FALLA" ? "no encontré nada" : esc === "SINPRECIO" ? JSON.stringify({ ...base, origen: {}, fuentes: fu.map((x) => ({ ...x, precio: 0 })) }) : esc === "RARO" ? JSON.stringify(raro) : JSON.stringify(base);
+  } else if (parte === "bolivia") {
+    urls = esc === "POCAS" && segunda ? ["https://tienda.com.bo/mismo"] : [];
+    const fu = esc === "NADA" ? [] : esc === "POCAS" && segunda ? [{ url: "https://tienda.com.bo/mismo", tienda: "Tienda BO", precio: 640, moneda: "BOB", tipo: "local", exacto: true }] : [f[3]];
+    txt = esc === "FALLA" ? "nada" : JSON.stringify({ fuentes: fu, tienda_bs: esc === "POCAS" && segunda ? { min: 620, tipico: 640, max: 660 } : {}, marketplace_bs: {}, nota: "" });
+  } else if (parte === "parecidos") {
+    urls = [f[2].url];
+    txt = esc === "FALLA" ? "nada" : JSON.stringify({ fuentes: esc === "NADA" ? [] : [f[2]], similares_bs: esc === "SINPRECIO" ? {} : n.similares_bs, nota: "taladros genéricos" });
+  } else { // sintesis (sin búsqueda)
+    busq = 0;
+    const p0 = esc === "SINPRECIO" ? {} : esc === "RARO" ? raro.precio_nuevo_bs : n.precio_nuevo_bs;
+    txt = esc === "FALLA" ? "nada" : JSON.stringify({ nivel: "alta", confianza: 92, precio_nuevo_bs: p0, similares_bs: esc === "SINPRECIO" ? {} : n.similares_bs, marketplace_bs: {}, puesto_en_bolivia_bs: {}, comparacion: n.comparacion, alerta: "", contradictorio: false, usar: [] });
+  }
+  const tools = parte !== "sintesis";
+  const content = tools ? [{ type: "server_tool_use", id: "s1", name: "web_search", input: { query: "x" } }, RES(urls), { type: "text", text: txt }] : [{ type: "text", text: txt }];
+  const caro = esc === "CARO" && tools;
+  r.setHeader("content-type", "application/json");
+  r.end(JSON.stringify({ content, stop_reason: "end_turn", usage: { input_tokens: caro ? 300000 : tools ? 20000 : 6000, output_tokens: caro ? 10000 : tools ? 1500 : 800, server_tool_use: { web_search_requests: tools ? busq : 0 } } }));
+}
 http.createServer((q, r) => {
   let b = ""; q.on("data", (c) => (b += c)); q.on("end", async () => {
     if (q.url === "/turnstile/v0/siteverify") {
@@ -49,8 +86,12 @@ http.createServer((q, r) => {
     if (esc === "LENTO") await new Promise((ok) => setTimeout(ok, 4000));
     if (esc === "CORTE") { q.socket.destroy(); return; }
     if (esc === "ERROR500") { r.statusCode = 500; r.end('{"type":"error"}'); return; }
+    const parteM = (b.match(/PARTE: (origen|bolivia|parecidos|sintesis)/) || [])[1];
+    const maxUses = completa ? Number((j.tools[0] || {}).max_uses) || 2 : 0;
+    if (process.env.MOCK_LATENCIA === "1") await new Promise((ok) => setTimeout(ok, latencia(j, parteM, maxUses)));
+    if (parteM) { responderParte(r, parteM, esc, segunda, maxUses); return; }
     let txt;
-    if (!completa) txt = JSON.stringify({ marca: "Parkside", modelo: "PABS 20-Li E6", producto: "Taladro", seguro: true });
+    if (!completa) txt = JSON.stringify({ marca: "Parkside", modelo: "PABS 20-Li E6", variante: "20 V", producto: "Taladro", categoria: "Herramientas", seguro: true });
     else if (esc === "FALLA") txt = "no encontré nada";
     else if (esc === "SINPRECIO") txt = JSON.stringify({ ...normal, precio_nuevo_bs: {}, similares_bs: {}, marketplace_bs: {}, puesto_en_bolivia_bs: {}, origen: {} });
     else if (esc === "RARO") txt = JSON.stringify(raro);
