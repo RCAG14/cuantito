@@ -71,8 +71,11 @@ try {
 } finally {
   for (const p of procesos) {
     try {
-      if (windows) spawnSync("taskkill.exe", ["/PID", String(p.pid), "/T", "/F"], { stdio: "ignore" });
-      else process.kill(-p.pid, "SIGTERM");
+      if (windows) {
+        const cierre = spawnSync("taskkill.exe", ["/PID", String(p.pid), "/T", "/F"], { stdio: "ignore", timeout: 4000 });
+        if (cierre.status !== 0) p.kill();
+      } else process.kill(-p.pid, "SIGTERM");
     } catch { /* El proceso ya terminó. */ }
+    p.unref();
   }
 }
